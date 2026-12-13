@@ -4,18 +4,35 @@
   const $ = (id) => document.getElementById(id);
   const input = $("fileInput");
   const statusEl = $("status");
-  const welcome = $("welcome");
+  const welcomeWrap = $("welcomeWrap");
   const chatArea = $("chatArea");
+  const chatScroller = $("chatScroller");
   const messagesEl = $("messages");
   const titleEl = $("chatTitle");
   const subEl = $("chatSub");
-  const searchEl = $("search");
-  const resultInfo = $("resultInfo");
-  const olderBtn = $("older");
+  const contactAvatarEl = $("contactAvatar");
+  const contactHeaderInfo = $("contactHeaderInfo");
+  const headerBackBtn = $("headerBackBtn");
+  const toggleSearchBtn = $("toggleSearchBtn");
+  const chatMenuWrap = $("chatMenuWrap");
+  const chatMenuBtn = $("chatMenuBtn");
+  const chatMenuPop = $("chatMenuPop");
+  const menuIdentityBtn = $("menuIdentityBtn");
+  const menuReplaceBtn = $("menuReplaceBtn");
+  const menuDeleteBtn = $("menuDeleteBtn");
+  const deleteBtn = $("deleteSaved");
+
+  const searchBar = $("searchBar");
+  const searchInput = $("searchInput");
+  const searchCounter = $("searchCounter");
+  const searchPrevBtn = $("searchPrevBtn");
+  const searchNextBtn = $("searchNextBtn");
+  const searchCloseBtn = $("searchCloseBtn");
+  const scrollBottomBtn = $("scrollBottomBtn");
+
   const progress = $("progress");
   const progressBar = $("progressBar");
   const progressDetail = $("progressDetail");
-  const deleteBtn = $("deleteSaved");
   const recoveryBar = $("recoveryBar");
   const retryBtn = $("retryBtn");
   const essentialBtn = $("essentialBtn");
@@ -23,47 +40,106 @@
   const discardStagingBtn = $("discardStagingBtn");
   const backToChatBtn = $("backToChatBtn");
   const storageInfoEl = $("storageInfo");
-  const meSelectWrap = $("meSelectWrap");
+
+  const identityModal = $("identityModal");
   const meSelect = $("meSelect");
-  const modeBadge = $("modeBadge");
+  const contactNameInput = $("contactNameInput");
+  const saveIdentityBtn = $("saveIdentityBtn");
+  const closeIdentityBtn = $("closeIdentityBtn");
+
+  const lightbox = $("lightbox");
+  const lbImg = $("lbImg");
+  const lbStage = $("lbStage");
+  const lbSender = $("lbSender");
+  const lbDate = $("lbDate");
+  const lbCounter = $("lbCounter");
+  const lbCloseBtn = $("lbCloseBtn");
+  const lbDownloadBtn = $("lbDownloadBtn");
+  const lbPrevBtn = $("lbPrevBtn");
+  const lbNextBtn = $("lbNextBtn");
+  const lbZoomInBtn = $("lbZoomInBtn");
+  const lbZoomOutBtn = $("lbZoomOutBtn");
+  const lbZoomResetBtn = $("lbZoomResetBtn");
 
   const META_NAME = "meta.json";
   const STATE_NAME = "import_state.json";
   const LEGACY_ZIP_NAME = "conversation.zip";
   const ESSENTIAL_DIR = "essential_cache";
-  const CHUNK_SIZE = 2 * 1024 * 1024; // 2 MB bounded chunks for iOS Safari stability
-  const PAGE_SIZE = 400;
+  const CHUNK_SIZE = 2 * 1024 * 1024;
+  const BLOCK_SIZE = 40;
+  const VIRTUAL_THRESHOLD = 1200;
+  const MEDIA_CACHE_LIMIT = 100;
   const IDB_NAME = "my_chat_offline_db";
   const IDB_STORE = "kv";
+
+  const DEFAULT_SELF_ALIASES = ["tala abusheha", "تالا أبو شيحة", "تالا ابوشيحة"];
 
   let zipFile = null;
   let entries = [];
   let byExact = new Map();
   let byBase = new Map();
   let byLoose = new Map();
-  let essentialMap = new Map(); // normalized key -> filename in essential_cache/ or IDB key
+  let essentialMap = new Map();
   let allMessages = [];
   let sendersList = [];
-  let visibleStart = 0;
+  let allImagesList = [];
+  let blocks = [];
+
   let contactName = "";
+  let contactDisplayOverride = "";
   let myName = "";
   let currentArchiveName = "";
   let currentMode = "none"; // "full-zip" | "essential" | "idb-essential" | "direct" | "txt"
   let currentMeta = null;
-  let objectUrls = [];
-  let decodedOpusUrls = new Map();
   let pendingFile = null;
-  let pendingParsed = null; // { entries, chosenTxtName, chatText, messages, contactGuess }
+  let pendingParsed = null;
   let isImporting = false;
+
+  // Media / Audio state
+  const mediaLru = new Map(); // entryKey -> { url, blob }
+  const mediaInFlight = new Map(); // entryKey -> Promise
+  const audioMetaCache = new Map(); // entryKey -> { url, duration, peaks, isWav }
+  const audioInFlight = new Map();
+  let mediaObserver = null;
+  const mediaQueue = [];
+  let mediaActiveCount = 0;
+  const MAX_MEDIA_CONCURRENCY = 3;
+
+  let activeAudioState = null; // { audio, playBtn, timeEl, bars, knobEl, entryKey }
+  let globalPlaybackSpeed = 1;
+  let sharedAudioCtx = null;
   let opusDecoderLoader = null;
+
+  // Search state
+  let searchQuery = "";
+  let searchMatches = []; // array of message indices in chronological order
+  let searchCursor = -1;
+  let activeSearchMsgIndex = -1;
+  let savedScrollBeforeSearch = 0;
+
+  // Lightbox state
+  let lbIndex = -1;
+  let lbScale = 1;
+  let lbTx = 0;
+  let lbTy = 0;
+  let lbCurrentUrl = "";
+  let lbCurrentName = "";
+
+  // Worker RPC
   let opfsWorker = null;
   let workerSeq = 1;
   const workerPending = new Map();
+  let virtualRafPending = false;
 
-  // ---- Utilities ----
+  // ---- Unicode & Formatting Helpers ----
   const BIDI_RE = /[\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g;
-  const ARABIC_DIGITS = { "٠": "0", "١": "1", "٢": "2", "٣": "3", "٤": "4", "٥": "5", "٦": "6", "٧": "7", "٨": "8", "٩": "9",
-                          "۰": "0", "۱": "1", "۲": "2", "۳": "3", "۴": "4", "۵": "5", "۶": "6", "۷": "7", "۸": "8", "۹": "9" };
+  const ARABIC_DIACRITICS_RE = /[\u064b-\u065f\u0670\u0640]/g;
+  const ARABIC_DIGITS = {
+    "٠": "0", "١": "1", "٢": "2", "٣": "3", "٤": "4",
+    "٥": "5", "٦": "6", "٧": "7", "٨": "8", "٩": "9",
+    "۰": "0", "۱": "1", "۲": "2", "۳": "3", "۴": "4",
+    "۵": "5", "۶": "6", "۷": "7", "۸": "8", "۹": "9"
+  };
 
   function stripBidi(s) {
     return (s || "").replace(BIDI_RE, "");
@@ -75,7 +151,7 @@
 
   function baseName(s) {
     const clean = stripBidi(s || "").replace(/\\/g, "/");
-    return (clean.split("/").pop() || clean);
+    return clean.split("/").pop() || clean;
   }
 
   function normKey(s) {
@@ -89,12 +165,28 @@
     return normKey(baseName(s)).replace(/[\s_()-]+/g, "");
   }
 
+  function normSearchText(s) {
+    return stripBidi(s || "")
+      .normalize("NFC")
+      .replace(ARABIC_DIACRITICS_RE, "")
+      .replace(/[أإآ]/g, "ا")
+      .toLowerCase();
+  }
+
   function formatBytes(bytes) {
     if (!Number.isFinite(bytes) || bytes < 0) return "0 B";
     if (bytes >= 1024 * 1024 * 1024) return (bytes / (1024 * 1024 * 1024)).toFixed(2) + " GB";
     if (bytes >= 1024 * 1024) return (bytes / (1024 * 1024)).toFixed(1) + " MB";
     if (bytes >= 1024) return (bytes / 1024).toFixed(0) + " KB";
     return bytes + " B";
+  }
+
+  function formatDuration(sec) {
+    if (!Number.isFinite(sec) || sec <= 0) return "0:00";
+    const total = sec < 1 ? 1 : Math.floor(sec);
+    const m = Math.floor(total / 60);
+    const s = total % 60;
+    return m + ":" + String(s).padStart(2, "0");
   }
 
   function mime(name) {
@@ -172,22 +264,55 @@
     recoveryBar.classList.toggle("hidden", !any);
   }
 
-  function revokeUrls() {
-    for (const u of objectUrls) {
-      try { URL.revokeObjectURL(u); } catch (_) {}
-    }
-    objectUrls = [];
-    decodedOpusUrls.clear();
-  }
-
-  function objectUrl(blob) {
-    const u = URL.createObjectURL(blob);
-    objectUrls.push(u);
-    return u;
-  }
-
   function sleep(ms) {
     return new Promise((resolve) => setTimeout(resolve, ms));
+  }
+
+  function clearMediaCaches() {
+    stopActiveAudio();
+    for (const item of mediaLru.values()) {
+      try { URL.revokeObjectURL(item.url); } catch (_) {}
+    }
+    mediaLru.clear();
+    mediaInFlight.clear();
+    for (const item of audioMetaCache.values()) {
+      if (item && item.url) {
+        try { URL.revokeObjectURL(item.url); } catch (_) {}
+      }
+    }
+    audioMetaCache.clear();
+    audioInFlight.clear();
+    mediaQueue.length = 0;
+  }
+
+  function cacheMediaUrl(key, blob) {
+    if (mediaLru.has(key)) {
+      const existing = mediaLru.get(key);
+      mediaLru.delete(key);
+      mediaLru.set(key, existing);
+      return existing.url;
+    }
+    const url = URL.createObjectURL(blob);
+    mediaLru.set(key, { url, size: blob.size });
+    while (mediaLru.size > MEDIA_CACHE_LIMIT) {
+      const oldestKey = mediaLru.keys().next().value;
+      const oldest = mediaLru.get(oldestKey);
+      mediaLru.delete(oldestKey);
+      if (oldest && oldest.url) {
+        const nodes = messagesEl.querySelectorAll("img, video");
+        let stillShown = false;
+        for (let i = 0; i < nodes.length; i++) {
+          if (nodes[i].src === oldest.url) {
+            stillShown = true;
+            break;
+          }
+        }
+        if (!stillShown) {
+          try { URL.revokeObjectURL(oldest.url); } catch (_) {}
+        }
+      }
+    }
+    return url;
   }
 
   // ---- Resilient File Slice Reader (Never uses File.stream()) ----
@@ -195,13 +320,10 @@
     let lastErr = null;
     for (let attempt = 0; attempt <= retries; attempt++) {
       try {
-        const slice = file.slice(start, end);
-        return await slice.arrayBuffer();
+        return await file.slice(start, end).arrayBuffer();
       } catch (err) {
         lastErr = err;
-        if (attempt < retries) {
-          await sleep(120 * Math.pow(2, attempt));
-        }
+        if (attempt < retries) await sleep(120 * Math.pow(2, attempt));
       }
     }
     const name = (lastErr && lastErr.name) || "ReadError";
@@ -211,15 +333,13 @@
     throw wrapped;
   }
 
-  // ---- OPFS & IndexedDB Helpers ----
+  // ---- OPFS & IndexedDB Helpers (Preserves Existing Data) ----
   function hasOPFS() {
     return !!(navigator.storage && typeof navigator.storage.getDirectory === "function");
   }
 
   async function getAppDir() {
-    if (!hasOPFS()) {
-      throw new Error("التخزين المحلي OPFS غير متاح في هذا المتصفح.");
-    }
+    if (!hasOPFS()) throw new Error("التخزين المحلي OPFS غير متاح في هذا المتصفح.");
     return await navigator.storage.getDirectory();
   }
 
@@ -284,7 +404,7 @@
       const tx = db.transaction(IDB_STORE, "readonly");
       const req = tx.objectStore(IDB_STORE).get(key);
       req.onsuccess = () => { db.close(); resolve(req.result); };
-      req.onerror = () => { const err = req.error; db.close(); reject(err); };
+      req.onerror = () => { const err = tx.error; db.close(); reject(err); };
     });
   }
 
@@ -341,6 +461,10 @@
 
   async function writeMetaSafe(meta) {
     currentMeta = meta;
+    if (currentMode === "idb-essential") {
+      await idbPut("meta", meta);
+      return;
+    }
     if (hasOPFS()) {
       try {
         await callWorker("writeMeta", { meta });
@@ -415,7 +539,7 @@
           e = i;
           break;
         }
-        if (e < 0) e = i; // fallback if trailing garbage exists
+        if (e < 0) e = i;
       }
     }
     if (e < 0) {
@@ -538,7 +662,7 @@
 
   function makeChunkedBlobStream(file, start, end) {
     let pos = start;
-    const SLICE_STEP = 512 * 1024; // 512 KB stream slices for low memory
+    const SLICE_STEP = 512 * 1024;
     return new ReadableStream({
       async pull(controller) {
         if (pos >= end) {
@@ -554,22 +678,14 @@
   }
 
   async function extractFromZipFile(file, entry) {
-    if (entry.flags & 1) {
-      throw new Error("يوجد ملف مشفّر داخل ZIP ولا يمكن فتحه.");
-    }
-    if (entry.localOffset + 30 > file.size) {
-      throw new Error("موضع الملف داخل الأرشيف غير صالح: " + entry.name);
-    }
+    if (entry.flags & 1) throw new Error("يوجد ملف مشفّر داخل ZIP ولا يمكن فتحه.");
+    if (entry.localOffset + 30 > file.size) throw new Error("موضع الملف خارج الأرشيف: " + entry.name);
     const head = await readSliceWithRetry(file, entry.localOffset, entry.localOffset + 30);
     const hv = new DataView(head);
-    if (hv.getUint32(0, true) !== 0x04034b50) {
-      throw new Error("تعذّر قراءة رأس الملف: " + entry.name);
-    }
+    if (hv.getUint32(0, true) !== 0x04034b50) throw new Error("تعذّر قراءة رأس الملف: " + entry.name);
     const start = entry.localOffset + 30 + hv.getUint16(26, true) + hv.getUint16(28, true);
     const end = start + entry.compSize;
-    if (end > file.size) {
-      throw new Error("بيانات الملف مبتورة داخل الأرشيف: " + entry.name);
-    }
+    if (end > file.size) throw new Error("بيانات الملف مبتورة داخل الأرشيف: " + entry.name);
     const contentType = mime(entry.name);
 
     if (entry.method === 0) {
@@ -577,32 +693,30 @@
     }
     if (entry.method === 8) {
       if (typeof DecompressionStream === "undefined") {
-        throw new Error("هذا المتصفح لا يدعم DecompressionStream('deflate-raw'). حدّثي iOS/Safari.");
+        throw new Error("هذا المتصفح لا يدعم DecompressionStream('deflate-raw').");
       }
-      try {
-        const stream = makeChunkedBlobStream(file, start, end).pipeThrough(
-          new DecompressionStream("deflate-raw")
-        );
-        const reader = stream.getReader();
-        const chunks = [];
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          if (value && value.byteLength) chunks.push(value);
-        }
-        return new Blob(chunks, { type: contentType });
-      } catch (e) {
-        throw new Error("تعذّر فك ضغط " + baseName(entry.name) + " (" + (e.message || e.name) + ")");
+      const stream = makeChunkedBlobStream(file, start, end).pipeThrough(
+        new DecompressionStream("deflate-raw")
+      );
+      const reader = stream.getReader();
+      const chunks = [];
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value && value.byteLength) chunks.push(value);
       }
+      return new Blob(chunks, { type: contentType });
     }
-    throw new Error("طريقة ضغط غير مدعومة داخل ZIP (" + entry.method + "): " + entry.name);
+    throw new Error("طريقة ضغط غير مدعومة (" + entry.method + "): " + entry.name);
   }
 
   async function extractEntry(entryOrRef) {
     if (currentMode === "essential") {
-      const cacheKey = essentialMap.get(normKey(entryOrRef.name)) || essentialMap.get(normKey(baseName(entryOrRef.name)));
+      const cacheKey =
+        essentialMap.get(normKey(entryOrRef.name)) ||
+        essentialMap.get(normKey(baseName(entryOrRef.name)));
       if (!cacheKey) {
-        throw new Error("هذا المرفق غير محفوظ في وضع توفير المساحة (ربما تم استثناء الملفات الكبيرة مثل الفيديو).");
+        throw new Error("هذا المرفق غير محفوظ في وضع توفير المساحة.");
       }
       const dir = await getAppDir();
       const essDir = await dir.getDirectoryHandle(ESSENTIAL_DIR);
@@ -611,17 +725,15 @@
       return f.slice(0, f.size, mime(entryOrRef.name));
     }
     if (currentMode === "idb-essential") {
-      const cacheKey = essentialMap.get(normKey(entryOrRef.name)) || essentialMap.get(normKey(baseName(entryOrRef.name)));
-      if (!cacheKey) {
-        throw new Error("هذا المرفق غير محفوظ في وضع توفير المساحة.");
-      }
+      const cacheKey =
+        essentialMap.get(normKey(entryOrRef.name)) ||
+        essentialMap.get(normKey(baseName(entryOrRef.name)));
+      if (!cacheKey) throw new Error("هذا المرفق غير محفوظ في وضع توفير المساحة.");
       const rec = await idbGet("file:" + cacheKey);
       if (!rec) throw new Error("المرفق غير موجود في الذاكرة المحلية.");
       return new Blob([rec], { type: mime(entryOrRef.name) });
     }
-    if (!zipFile) {
-      throw new Error("ملف الأرشيف غير مفتوح حالياً.");
-    }
+    if (!zipFile) throw new Error("ملف الأرشيف غير مفتوح حالياً.");
     return await extractFromZipFile(zipFile, entryOrRef);
   }
 
@@ -688,17 +800,11 @@
     if (dateOrder === "MDY") {
       month = a;
       day = b;
-      if (month > 12 && day <= 12) {
-        day = a;
-        month = b;
-      }
+      if (month > 12 && day <= 12) { day = a; month = b; }
     } else {
       day = a;
       month = b;
-      if (month > 12 && day <= 12) {
-        month = a;
-        day = b;
-      }
+      if (month > 12 && day <= 12) { month = a; day = b; }
     }
 
     const cleanTime = toAsciiDigits(stripBidi(timeStr)).trim();
@@ -715,12 +821,17 @@
 
     const d = new Date(y, month - 1, day, hh, mm, ss);
     const dayKey =
-      y +
-      "-" +
-      String(month).padStart(2, "0") +
-      "-" +
-      String(day).padStart(2, "0");
-    return { date: d, dayKey, time: stripBidi(timeStr).trim() };
+      y + "-" + String(month).padStart(2, "0") + "-" + String(day).padStart(2, "0");
+
+    // Compact WhatsApp display time (HH:MM AM/PM or HH:MM)
+    let displayTime = stripBidi(timeStr).trim();
+    if (tm) {
+      const hStr = tm[1];
+      const mStr = tm[2];
+      const apRaw = tm[4] ? (tm[4].toUpperCase() === "PM" || tm[4] === "م" ? "م" : "ص") : "";
+      displayTime = apRaw ? `${hStr}:${mStr} ${apRaw}` : `${hStr}:${mStr}`;
+    }
+    return { date: d, dayKey, time: displayTime };
   }
 
   function extractAttachments(body) {
@@ -738,36 +849,23 @@
       }
     }
 
-    // 1. iOS WhatsApp format: <attached: filename.ext> or <مرفق: filename.ext> / <مُرفق: filename.ext>
     const iosRe = new RegExp(
       `<\\s*(?:attached|مُ?رفق)\\s*:\\s*([^<>\\r\\n]+?\\.${MEDIA_EXT_RE})\\s*>`,
       "ig"
     );
     let m;
-    while ((m = iosRe.exec(clean)) !== null) {
-      addFound(m[1]);
-    }
+    while ((m = iosRe.exec(clean)) !== null) addFound(m[1]);
 
-    // 2. Android WhatsApp format: filename.ext (file attached) / (تم إرفاق ملف)
     const andRe = new RegExp(
       `([^\\r\\n<>:"|?*]+?\\.${MEDIA_EXT_RE})\\s*(?:\\(\\s*(?:file attached|تم إرفاق ملف)\\s*\\)|<\\s*(?:attached|مرفق)\\s*>)`,
       "ig"
     );
-    while ((m = andRe.exec(clean)) !== null) {
-      addFound(m[1]);
-    }
+    while ((m = andRe.exec(clean)) !== null) addFound(m[1]);
 
-    // 3. Fallback bare filename token if not already caught
     if (!results.length) {
-      const bareRe = new RegExp(
-        `([^\\s<>:"|?*]+\\.${MEDIA_EXT_RE})`,
-        "ig"
-      );
-      while ((m = bareRe.exec(clean)) !== null) {
-        addFound(m[1]);
-      }
+      const bareRe = new RegExp(`([^\\s<>:"|?*]+\\.${MEDIA_EXT_RE})`, "ig");
+      while ((m = bareRe.exec(clean)) !== null) addFound(m[1]);
     }
-
     return results;
   }
 
@@ -781,12 +879,11 @@
         .replace(new RegExp(`${esc}\\s*<\\s*(?:attached|مرفق)\\s*>`, "ig"), "")
         .replace(att, "");
     }
-    txt = txt
+    return txt
       .replace(/\(file attached\)/ig, "")
       .replace(/\(تم إرفاق ملف\)/ig, "")
       .replace(/<\s*(?:attached|مُ?رفق)\s*:\s*>/ig, "")
       .trim();
-    return txt;
   }
 
   function parseChat(text) {
@@ -795,8 +892,6 @@
     const out = [];
     let cur = null;
 
-    // Support both iOS `[date, time] Sender: msg` and Android `date, time - Sender: msg`,
-    // including Arabic digits, Arabic comma `،`, and Arabic AM/PM `ص`/`م` + leading bidi marks.
     const iosLineRe =
       /^\[(\d{1,2}[\/.-]\d{1,2}[\/.-]\d{2,4})[,،]?\s+(\d{1,2}:\d{2}(?::\d{2})?\s*(?:[AP]M|ص|م)?)\]\s+(.*)$/i;
     const andLineRe =
@@ -804,10 +899,9 @@
 
     for (const rawLine of rawLines) {
       const cleanStart = toAsciiDigits(stripBidi(rawLine)).trimStart();
-      let m = cleanStart.match(iosLineRe) || cleanStart.match(andLineRe);
+      const m = cleanStart.match(iosLineRe) || cleanStart.match(andLineRe);
       if (m) {
         if (cur) out.push(cur);
-        // Preserve original payload (with Unicode text intact, only strip bidi around markers)
         const payloadRaw = stripBidi(rawLine).trimStart();
         const pm = payloadRaw.match(iosLineRe) || payloadRaw.match(andLineRe);
         const payload = (pm ? pm[3] : m[3]) || "";
@@ -832,16 +926,34 @@
       }
     }
     if (cur) out.push(cur);
+
+    // Precompute cleaned text + attachment list once per message for fast search & rendering
+    for (let i = 0; i < out.length; i++) {
+      const msg = out[i];
+      msg.index = i;
+      msg.atts = extractAttachments(msg.body);
+      msg.cleanBody = cleanBodyText(msg.body, msg.atts);
+      msg.searchNorm = normSearchText(msg.cleanBody + " " + msg.sender);
+    }
     return out;
   }
 
+  // ---- Identity & Contact Name Resolution (Section 5) ----
+  function isSelfAliasName(name) {
+    const n = normKey(name);
+    if (!n) return false;
+    return DEFAULT_SELF_ALIASES.some((alias) => n === alias || n.includes(alias));
+  }
+
   function guessContactFromFileName(fileName) {
-    let c = (fileName || "")
+    const c = (fileName || "")
       .replace(/\.zip$/i, "")
       .replace(/^WhatsApp Chat(?:\s+with|\s*-)\s*/i, "")
       .replace(/^(?:محادثة|دردشة)\s+واتساب\s+مع\s+/i, "")
       .trim();
     if (!c || c === fileName || !fileName.toLowerCase().endsWith(".zip")) return "";
+    // Critical fix: NEVER treat "Tala Abusheha" from filename as the other contact!
+    if (isSelfAliasName(c)) return "";
     return c;
   }
 
@@ -854,24 +966,73 @@
     return Array.from(counts.keys());
   }
 
-  function resolveMyName(senders, guessedContact, savedMyName) {
-    if (savedMyName && senders.includes(savedMyName)) return savedMyName;
-    if (guessedContact && senders.length >= 2) {
-      const gc = normKey(guessedContact);
-      const other = senders.find((s) => normKey(s) !== gc && !normKey(s).includes(gc));
-      if (other) return other;
+  function resolveIdentity(senders, guessedContact, savedMyName, savedContactDisplay) {
+    let resolvedMe = "";
+    if (savedMyName && senders.includes(savedMyName)) {
+      resolvedMe = savedMyName;
+    } else {
+      // Auto-detect "Tala Abusheha" (or normalized alias) as ME by default!
+      const talaMatch =
+        senders.find((s) => normKey(s) === "tala abusheha") ||
+        senders.find((s) => isSelfAliasName(s));
+      if (talaMatch) {
+        resolvedMe = talaMatch;
+      } else if (guessedContact && senders.length >= 2) {
+        const gc = normKey(guessedContact);
+        const matchesContact = senders.some((s) => normKey(s) === gc || normKey(s).includes(gc));
+        if (matchesContact) {
+          const other = senders.find((s) => normKey(s) !== gc && !normKey(s).includes(gc));
+          if (other) resolvedMe = other;
+        }
+      }
     }
-    return "";
+
+    let resolvedContact = "";
+    if (savedContactDisplay && !isSelfAliasName(savedContactDisplay)) {
+      resolvedContact = savedContactDisplay;
+    } else if (senders.length >= 2) {
+      const others = resolvedMe
+        ? senders.filter((s) => normKey(s) !== normKey(resolvedMe))
+        : senders;
+      if (others.length === 1) {
+        resolvedContact = others[0];
+      } else if (others.length > 1) {
+        resolvedContact =
+          guessedContact && !isSelfAliasName(guessedContact)
+            ? guessedContact
+            : others.slice(0, 3).join("، ");
+      }
+    } else if (senders.length === 1) {
+      if (!resolvedMe || normKey(senders[0]) !== normKey(resolvedMe)) {
+        resolvedContact = senders[0];
+      } else if (guessedContact && !isSelfAliasName(guessedContact)) {
+        resolvedContact = guessedContact;
+      }
+    } else if (guessedContact && !isSelfAliasName(guessedContact)) {
+      resolvedContact = guessedContact;
+    }
+
+    // Final safety guarantee: never show user's own name as contact name unless manually overridden
+    if (!savedContactDisplay && resolvedMe && normKey(resolvedContact) === normKey(resolvedMe)) {
+      resolvedContact = "";
+    }
+    return {
+      myName: resolvedMe,
+      contactName: resolvedContact || "محادثة واتساب",
+      contactDisplayOverride: savedContactDisplay || ""
+    };
   }
 
   function isMine(sender) {
     if (!sender || sender === "WhatsApp") return false;
     if (myName) return normKey(sender) === normKey(myName);
-    if (contactName) return normKey(sender) !== normKey(contactName);
+    if (contactName && contactName !== "محادثة واتساب") {
+      return normKey(sender) !== normKey(contactName);
+    }
     return false;
   }
 
-  // ---- Offline Ogg/Opus Decoder (Fallback for iOS < 18.4 or unsupported <audio>) ----
+  // ---- Offline Ogg/Opus Decoder + Real Waveform Analysis ----
   function loadOpusDecoderLib() {
     if (window["ogg-opus-decoder"] && window["ogg-opus-decoder"].OggOpusDecoder) {
       return Promise.resolve(window["ogg-opus-decoder"]);
@@ -884,7 +1045,7 @@
         if (window["ogg-opus-decoder"] && window["ogg-opus-decoder"].OggOpusDecoder) {
           resolve(window["ogg-opus-decoder"]);
         } else {
-          reject(new Error("تعذّر تحميل مكتبة فك ترميز OPUS."));
+          reject(new Error("تعذّر تحميل مكتبة OPUS."));
         }
       };
       s.onerror = () => reject(new Error("فشل تحميل ملف ogg-opus-decoder.min.js المحلي."));
@@ -893,23 +1054,46 @@
     return opusDecoderLoader;
   }
 
+  function computePeaksFromPcm(samples, barCount = 34) {
+    const len = samples.length;
+    if (!len) return Array(barCount).fill(0.18);
+    const step = Math.max(1, Math.floor(len / barCount));
+    const peaks = [];
+    let maxVal = 0.001;
+    for (let i = 0; i < barCount; i++) {
+      const start = i * step;
+      const end = Math.min(len, start + step);
+      let sumSq = 0;
+      let count = 0;
+      // Stride inside large windows for fast calculation
+      const stride = Math.max(1, Math.floor((end - start) / 64));
+      for (let j = start; j < end; j += stride) {
+        const v = samples[j];
+        sumSq += v * v;
+        count++;
+      }
+      const rms = count ? Math.sqrt(sumSq / count) : 0;
+      peaks.push(rms);
+      if (rms > maxVal) maxVal = rms;
+    }
+    return peaks.map((p) => Math.max(0.14, Math.min(1, p / maxVal)));
+  }
+
   function encodePcmToWavBlob(channelData, sampleRate) {
     const numChannels = channelData.length;
     const samplesLength = channelData[0].length;
     const dataBytes = samplesLength * numChannels * 2;
     const buffer = new ArrayBuffer(44 + dataBytes);
     const view = new DataView(buffer);
-
-    function writeStr(off, str) {
+    const writeStr = (off, str) => {
       for (let i = 0; i < str.length; i++) view.setUint8(off + i, str.charCodeAt(i));
-    }
-
+    };
     writeStr(0, "RIFF");
     view.setUint32(4, 36 + dataBytes, true);
     writeStr(8, "WAVE");
     writeStr(12, "fmt ");
     view.setUint32(16, 16, true);
-    view.setUint16(20, 1, true); // PCM
+    view.setUint16(20, 1, true);
     view.setUint16(22, numChannels, true);
     view.setUint32(24, sampleRate, true);
     view.setUint32(28, sampleRate * numChannels * 2, true);
@@ -931,253 +1115,1044 @@
     return new Blob([buffer], { type: "audio/wav" });
   }
 
-  async function decodeOpusBlobToWavUrl(blob, cacheKey) {
-    if (decodedOpusUrls.has(cacheKey)) {
-      return decodedOpusUrls.get(cacheKey);
-    }
-    const lib = await loadOpusDecoderLib();
-    const decoder = new lib.OggOpusDecoder();
-    await decoder.ready;
-    try {
-      const bytes = new Uint8Array(await blob.arrayBuffer());
-      const res = await decoder.decodeFile(bytes);
-      if (!res || !res.channelData || !res.channelData.length || !res.channelData[0].length) {
-        throw new Error("ملف الصوت OPUS لا يحتوي على عينات قابلة للفك.");
-      }
-      const wavBlob = encodePcmToWavBlob(res.channelData, res.sampleRate || 48000);
-      const wavUrl = objectUrl(wavBlob);
-      decodedOpusUrls.set(cacheKey, wavUrl);
-      return wavUrl;
-    } finally {
-      try { decoder.free(); } catch (_) {}
-    }
-  }
-
   function supportsNativeOpus() {
     const a = document.createElement("audio");
     if (!a || typeof a.canPlayType !== "function") return false;
     return a.canPlayType('audio/ogg; codecs="opus"') !== "";
   }
 
-  // ---- Rendering ----
-  function renderAttachmentItem(wrap, name) {
+  function getAudioCtx() {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    if (!sharedAudioCtx) sharedAudioCtx = new AC();
+    return sharedAudioCtx;
+  }
+
+  async function probeAudioDuration(url) {
+    return new Promise((resolve) => {
+      const a = new Audio();
+      a.preload = "metadata";
+      const done = (dur) => {
+        a.src = "";
+        resolve(Number.isFinite(dur) && dur > 0 ? dur : 0);
+      };
+      a.onloadedmetadata = () => done(a.duration);
+      a.onerror = () => done(0);
+      a.src = url;
+    });
+  }
+
+  async function prepareAudioEntry(entry, forceWavFallback = false) {
+    const key = normKey(entry.name) + (forceWavFallback ? "::wav" : "");
+    if (audioMetaCache.has(key)) return audioMetaCache.get(key);
+    if (audioInFlight.has(key)) return audioInFlight.get(key);
+
+    const task = (async () => {
+      const blob = await extractEntry(entry);
+      const ext = (baseName(entry.name).split(".").pop() || "").toLowerCase();
+      const isOpusLike = ext === "opus" || ext === "ogg";
+      const needWasm = isOpusLike && (forceWavFallback || !supportsNativeOpus());
+
+      let peaks = null;
+      let duration = 0;
+      let playableUrl = "";
+      let isWav = false;
+
+      if (needWasm) {
+        const lib = await loadOpusDecoderLib();
+        const decoder = new lib.OggOpusDecoder();
+        await decoder.ready;
+        try {
+          const bytes = new Uint8Array(await blob.arrayBuffer());
+          const res = await decoder.decodeFile(bytes);
+          if (!res || !res.channelData || !res.channelData.length || !res.channelData[0].length) {
+            throw new Error("ملف الصوت OPUS لا يحتوي على بيانات صالحة.");
+          }
+          const sr = res.sampleRate || 48000;
+          duration = res.channelData[0].length / sr;
+          peaks = computePeaksFromPcm(res.channelData[0], 34);
+          const wavBlob = encodePcmToWavBlob(res.channelData, sr);
+          playableUrl = URL.createObjectURL(wavBlob);
+          isWav = true;
+        } finally {
+          try { decoder.free(); } catch (_) {}
+        }
+      } else {
+        playableUrl = URL.createObjectURL(blob);
+        // Try real PCM peak extraction via AudioContext first
+        const ctx = getAudioCtx();
+        if (ctx) {
+          try {
+            const arr = await blob.arrayBuffer();
+            const audioBuf = await ctx.decodeAudioData(arr);
+            duration = audioBuf.duration || 0;
+            peaks = computePeaksFromPcm(audioBuf.getChannelData(0), 34);
+          } catch (_) {
+            // If native AudioContext cannot decode Ogg/Opus, use OggOpusDecoder for real waveform & duration
+            if (isOpusLike) {
+              try {
+                const lib = await loadOpusDecoderLib();
+                const decoder = new lib.OggOpusDecoder();
+                await decoder.ready;
+                try {
+                  const res = await decoder.decodeFile(new Uint8Array(await blob.arrayBuffer()));
+                  if (res && res.channelData && res.channelData[0] && res.channelData[0].length) {
+                    const sr = res.sampleRate || 48000;
+                    duration = res.channelData[0].length / sr;
+                    peaks = computePeaksFromPcm(res.channelData[0], 34);
+                  }
+                } finally {
+                  try { decoder.free(); } catch (_) {}
+                }
+              } catch (_) {}
+            }
+          }
+        }
+        if (!duration) {
+          duration = await probeAudioDuration(playableUrl);
+        }
+        if (!peaks) {
+          peaks = Array(34).fill(0.25);
+        }
+      }
+
+      const info = { url: playableUrl, duration, peaks, isWav };
+      audioMetaCache.set(key, info);
+      return info;
+    })();
+
+    audioInFlight.set(key, task);
+    try {
+      return await task;
+    } finally {
+      audioInFlight.delete(key);
+    }
+  }
+
+  // ---- Active Audio Player Controller ----
+  const SVG_PLAY =
+    '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>';
+  const SVG_PAUSE =
+    '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14"/><rect x="14" y="5" width="4" height="14"/></svg>';
+  const SVG_MIC =
+    '<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M12 14a3 3 0 003-3V5a3 3 0 10-6 0v6a3 3 0 003 3zm5-3a5 5 0 01-10 0H5a7 7 0 006 6.92V21h2v-3.08A7 7 0 0019 11h-2z"/></svg>';
+
+  function updateVoiceVisuals(bars, knobEl, timeEl, ratio, currentSec, totalSec) {
+    const clamped = Math.max(0, Math.min(1, ratio));
+    const litCount = Math.round(clamped * bars.length);
+    for (let i = 0; i < bars.length; i++) {
+      bars[i].classList.toggle("played", i < litCount);
+    }
+    knobEl.style.left = clamped * 100 + "%";
+    if (currentSec > 0 && currentSec < totalSec) {
+      timeEl.textContent = formatDuration(currentSec);
+    } else {
+      timeEl.textContent = formatDuration(totalSec);
+    }
+  }
+
+  function stopActiveAudio() {
+    if (!activeAudioState) return;
+    const st = activeAudioState;
+    activeAudioState = null;
+    try { st.audio.pause(); } catch (_) {}
+    st.playBtn.innerHTML = SVG_PLAY;
+    st.playBtn.setAttribute("aria-label", "تشغيل");
+  }
+
+  function applyAudioMetaToUi(ui, info) {
+    for (let i = 0; i < ui.bars.length; i++) {
+      const hPct = Math.round((info.peaks[i] || 0.22) * 100);
+      ui.bars[i].style.height = Math.max(18, hPct) + "%";
+    }
+    ui.totalDuration = info.duration || 0;
+    if (!activeAudioState || activeAudioState.ui !== ui) {
+      ui.timeEl.textContent = formatDuration(ui.totalDuration);
+    }
+  }
+
+  function createVoicePlayerElement(entry, origName) {
+    const wrap = makeEl("div", "voice-msg");
+    const playBtn = makeEl("button", "voice-play");
+    playBtn.type = "button";
+    playBtn.innerHTML = SVG_PLAY;
+    playBtn.setAttribute("aria-label", "تشغيل الرسالة الصوتية");
+    wrap.appendChild(playBtn);
+
+    const body = makeEl("div", "voice-body");
+    const wave = makeEl("div", "voice-wave");
+    const bars = [];
+    for (let i = 0; i < 34; i++) {
+      const b = makeEl("span", "wbar");
+      b.style.height = "26%";
+      wave.appendChild(b);
+      bars.push(b);
+    }
+    const knob = makeEl("span", "voice-knob");
+    wave.appendChild(knob);
+    body.appendChild(wave);
+
+    const foot = makeEl("div", "voice-foot");
+    const timeWrap = makeEl("div", "voice-time-wrap");
+    const mic = makeEl("span", "voice-mic");
+    mic.innerHTML = SVG_MIC;
+    const timeEl = makeEl("span", "voice-time", "0:00");
+    timeWrap.appendChild(mic);
+    timeWrap.appendChild(timeEl);
+
+    const speedBtn = makeEl("button", "voice-speed", globalPlaybackSpeed + "×");
+    speedBtn.type = "button";
+    speedBtn.setAttribute("aria-label", "سرعة التشغيل");
+
+    foot.appendChild(timeWrap);
+    foot.appendChild(speedBtn);
+    body.appendChild(foot);
+
+    const errEl = makeEl("div", "voice-err hidden");
+    body.appendChild(errEl);
+    wrap.appendChild(body);
+
+    const ui = {
+      wrap,
+      playBtn,
+      wave,
+      bars,
+      knob,
+      timeEl,
+      speedBtn,
+      errEl,
+      entry,
+      origName,
+      totalDuration: 0,
+      loadedInfo: null,
+      audio: null
+    };
+
+    function attachAudioElement(srcUrl) {
+      if (!ui.audio) {
+        const audio = new Audio();
+        audio.preload = "auto";
+        audio.playbackRate = globalPlaybackSpeed;
+        audio.addEventListener("loadedmetadata", () => {
+          if (Number.isFinite(audio.duration) && audio.duration > 0) {
+            ui.totalDuration = audio.duration;
+            if (audio.paused) timeEl.textContent = formatDuration(audio.duration);
+          }
+        });
+        audio.addEventListener("timeupdate", () => {
+          const dur = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : ui.totalDuration;
+          const ratio = dur > 0 ? audio.currentTime / dur : 0;
+          updateVoiceVisuals(bars, knob, timeEl, ratio, audio.currentTime, dur);
+        });
+        audio.addEventListener("ended", () => {
+          playBtn.innerHTML = SVG_PLAY;
+          playBtn.setAttribute("aria-label", "تشغيل");
+          const dur = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : ui.totalDuration;
+          updateVoiceVisuals(bars, knob, timeEl, 0, 0, dur);
+          if (activeAudioState && activeAudioState.ui === ui) {
+            activeAudioState = null;
+          }
+        });
+        ui.audio = audio;
+      }
+      if (srcUrl && ui.audio.src !== srcUrl) {
+        ui.audio.src = srcUrl;
+      }
+      return ui.audio;
+    }
+
+    async function ensureLoaded(forceWasm = false) {
+      if (ui.loadedInfo && (!forceWasm || ui.loadedInfo.isWav)) {
+        attachAudioElement(ui.loadedInfo.url);
+        return ui.loadedInfo;
+      }
+      const info = await prepareAudioEntry(entry, forceWasm);
+      ui.loadedInfo = info;
+      applyAudioMetaToUi(ui, info);
+      attachAudioElement(info.url);
+      return info;
+    }
+
+    async function ensureAudioObject(forceWasm = false) {
+      const info = await ensureLoaded(forceWasm);
+      return attachAudioElement(info.url);
+    }
+
+    async function startPlay() {
+      errEl.classList.add("hidden");
+      if (activeAudioState && activeAudioState.ui === ui && ui.audio) {
+        if (!ui.audio.paused) {
+          ui.audio.pause();
+          playBtn.innerHTML = SVG_PLAY;
+          playBtn.setAttribute("aria-label", "تشغيل");
+          return;
+        }
+      } else {
+        stopActiveAudio();
+      }
+
+      playBtn.disabled = true;
+      try {
+        // Keep Audio creation/playback synchronous inside tap gesture when already preloaded (iOS Safari requirement)
+        let audio = attachAudioElement(ui.loadedInfo ? ui.loadedInfo.url : "");
+        const ext = (baseName(entry.name).split(".").pop() || "").toLowerCase();
+        const isOpusLike = ext === "opus" || ext === "ogg";
+        const mustForceWasm = isOpusLike && !supportsNativeOpus() && !(ui.loadedInfo && ui.loadedInfo.isWav);
+
+        if (!ui.loadedInfo || mustForceWasm) {
+          audio = await ensureAudioObject(mustForceWasm);
+        }
+        audio.playbackRate = globalPlaybackSpeed;
+        try {
+          await audio.play();
+        } catch (playErr) {
+          if (isOpusLike && !(ui.loadedInfo && ui.loadedInfo.isWav)) {
+            audio = await ensureAudioObject(true);
+            audio.playbackRate = globalPlaybackSpeed;
+            await audio.play();
+          } else {
+            throw playErr;
+          }
+        }
+        playBtn.innerHTML = SVG_PAUSE;
+        playBtn.setAttribute("aria-label", "إيقاف مؤقت");
+        activeAudioState = { ui, audio, playBtn };
+      } catch (e) {
+        errEl.textContent = "تعذّر تشغيل الصوت: " + (e.message || e.name);
+        errEl.classList.remove("hidden");
+        playBtn.innerHTML = SVG_PLAY;
+      } finally {
+        playBtn.disabled = false;
+      }
+    }
+
+    playBtn.addEventListener("click", startPlay);
+
+    speedBtn.addEventListener("click", () => {
+      const speeds = [1, 1.5, 2];
+      const next = speeds[(speeds.indexOf(globalPlaybackSpeed) + 1) % speeds.length];
+      globalPlaybackSpeed = next;
+      // Update all visible speed pills so speed feels consistent
+      document.querySelectorAll(".voice-speed").forEach((el) => {
+        el.textContent = next + "×";
+      });
+      if (ui.audio) ui.audio.playbackRate = next;
+      if (activeAudioState && activeAudioState.audio) {
+        activeAudioState.audio.playbackRate = next;
+      }
+    });
+
+    // Draggable / Scrubbable Waveform
+    let dragging = false;
+    async function scrubAt(clientX) {
+      const rect = wave.getBoundingClientRect();
+      if (!rect.width) return;
+      const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+      const audio = await ensureAudioObject(false);
+      const dur = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : ui.totalDuration;
+      if (dur > 0) {
+        audio.currentTime = ratio * dur;
+        updateVoiceVisuals(bars, knob, timeEl, ratio, audio.currentTime, dur);
+      }
+    }
+
+    wave.addEventListener("pointerdown", (ev) => {
+      dragging = true;
+      try { wave.setPointerCapture(ev.pointerId); } catch (_) {}
+      scrubAt(ev.clientX);
+    });
+    wave.addEventListener("pointermove", (ev) => {
+      if (!dragging) return;
+      scrubAt(ev.clientX);
+    });
+    const endDrag = () => { dragging = false; };
+    wave.addEventListener("pointerup", endDrag);
+    wave.addEventListener("pointercancel", endDrag);
+
+    // Attach lazy analyzer trigger for IntersectionObserver
+    wrap._lazyLoad = () => ensureLoaded(false).catch(() => {});
+    return wrap;
+  }
+
+  // ---- Lazy Media Observer Queue ----
+  function enqueueMediaTask(fn) {
+    mediaQueue.push(fn);
+    pumpMediaQueue();
+  }
+
+  function pumpMediaQueue() {
+    while (mediaActiveCount < MAX_MEDIA_CONCURRENCY && mediaQueue.length) {
+      const fn = mediaQueue.shift();
+      mediaActiveCount++;
+      Promise.resolve()
+        .then(fn)
+        .catch(() => {})
+        .finally(() => {
+          mediaActiveCount--;
+          pumpMediaQueue();
+        });
+    }
+  }
+
+  function ensureMediaObserver() {
+    if (mediaObserver) return mediaObserver;
+    if (typeof IntersectionObserver === "undefined") return null;
+    mediaObserver = new IntersectionObserver(
+      (items) => {
+        for (const item of items) {
+          if (!item.isIntersecting) continue;
+          const el = item.target;
+          mediaObserver.unobserve(el);
+          if (typeof el._lazyLoad === "function") {
+            enqueueMediaTask(el._lazyLoad);
+          }
+        }
+      },
+      { root: chatScroller, rootMargin: "1400px 0px" }
+    );
+    return mediaObserver;
+  }
+
+  function observeLazy(el) {
+    const obs = ensureMediaObserver();
+    if (obs) {
+      obs.observe(el);
+    } else if (typeof el._lazyLoad === "function") {
+      enqueueMediaTask(el._lazyLoad);
+    }
+  }
+
+  // ---- Search Highlighting Helper (Safe DOM nodes, no innerHTML XSS) ----
+  function appendHighlightedText(parent, text, query) {
+    if (!query) {
+      parent.textContent = text;
+      return;
+    }
+    const normQ = normSearchText(query);
+    if (!normQ) {
+      parent.textContent = text;
+      return;
+    }
+    // Simple exact case-insensitive highlight first, fallback to normalized span scan
+    const lowerText = text.toLowerCase();
+    const lowerQ = query.toLowerCase();
+    let idx = lowerText.indexOf(lowerQ);
+    if (idx !== -1) {
+      let pos = 0;
+      while (idx !== -1) {
+        if (idx > pos) parent.appendChild(document.createTextNode(text.slice(pos, idx)));
+        const mark = makeEl("mark", "hl", text.slice(idx, idx + query.length));
+        parent.appendChild(mark);
+        pos = idx + query.length;
+        idx = lowerText.indexOf(lowerQ, pos);
+      }
+      if (pos < text.length) parent.appendChild(document.createTextNode(text.slice(pos)));
+      return;
+    }
+
+    // Normalized Arabic/Unicode highlight preserving exact character positions
+    const origChars = Array.from(text);
+    let normStr = "";
+    const mapIdx = [];
+    for (let i = 0; i < origChars.length; i++) {
+      const ch = origChars[i];
+      if (BIDI_RE.test(ch) || ARABIC_DIACRITICS_RE.test(ch)) continue;
+      const nch = ch.normalize("NFC").replace(/[أإآ]/g, "ا").toLowerCase();
+      for (let k = 0; k < nch.length; k++) {
+        normStr += nch[k];
+        mapIdx.push(i);
+      }
+    }
+    const nIdx = normStr.indexOf(normQ);
+    if (nIdx !== -1) {
+      let pos = 0;
+      let cur = nIdx;
+      while (cur !== -1) {
+        const origStart = mapIdx[cur];
+        const origEnd = mapIdx[cur + normQ.length - 1] + 1;
+        if (origStart > pos) {
+          parent.appendChild(document.createTextNode(origChars.slice(pos, origStart).join("")));
+        }
+        parent.appendChild(makeEl("mark", "hl", origChars.slice(origStart, origEnd).join("")));
+        pos = origEnd;
+        cur = normStr.indexOf(normQ, cur + normQ.length);
+      }
+      if (pos < origChars.length) {
+        parent.appendChild(document.createTextNode(origChars.slice(pos).join("")));
+      }
+      return;
+    }
+
+    parent.textContent = text;
+  }
+
+  // ---- Attachment Rendering (Zero manual buttons for images/videos/voice!) ----
+  function renderAttachmentItem(wrap, name, msg) {
     const entry = findEntry(name);
     const ext = (baseName(name).split(".").pop() || "").toLowerCase();
 
     if (!entry) {
-      wrap.appendChild(makeEl("div", "missing", "المرفق غير موجود داخل ملف التصدير: " + name));
+      wrap.appendChild(makeEl("div", "missing", "المرفق غير موجود داخل ملف التصدير: " + baseName(name)));
       return;
     }
 
     if (["jpg", "jpeg", "png", "webp", "gif", "heic"].includes(ext)) {
+      const box = makeEl("div", "media-img-wrap");
+      const loader = makeEl("div", "media-loading", "جاري عرض الصورة…");
       const img = document.createElement("img");
       img.alt = "صورة مرفقة";
-      img.loading = "lazy";
-      wrap.appendChild(img);
-      const b = makeEl("button", "secondary", "عرض الصورة");
-      b.type = "button";
-      b.style.marginTop = "6px";
-      wrap.appendChild(b);
-      b.addEventListener("click", async () => {
-        b.disabled = true;
-        b.textContent = "جاري التحميل…";
-        try {
-          const blob = await extractEntry(entry);
-          img.src = objectUrl(blob);
-          b.remove();
-        } catch (e) {
-          b.disabled = false;
-          b.textContent = "إعادة المحاولة";
-          alert(e.message);
+      img.decoding = "async";
+      box.appendChild(loader);
+      box.appendChild(img);
+
+      const entryKey = normKey(entry.name);
+      const revealImage = (url) => {
+        if (img.dataset.loaded === "1") return;
+        img.dataset.loaded = "1";
+        img.addEventListener("load", () => {
+          box.classList.add("loaded");
+          loader.remove();
+        }, { once: true });
+        img.addEventListener("error", () => {
+          loader.textContent = "تعذّر عرض الصورة: " + baseName(name);
+        }, { once: true });
+        img.src = url;
+        if (img.complete && img.naturalWidth > 0) {
+          box.classList.add("loaded");
+          loader.remove();
         }
-      });
-    } else if (["opus", "ogg", "mp3", "m4a", "aac", "wav", "amr", "3gp"].includes(ext)) {
-      const card = makeEl("div", "filecard");
-      card.appendChild(makeEl("div", "fileicon", "🎙️"));
-      card.appendChild(makeEl("div", "filename", baseName(name)));
-      const b = makeEl("button", "", "تشغيل");
-      b.type = "button";
-      card.appendChild(b);
-      const dl = makeEl("button", "secondary", "حفظ");
-      dl.type = "button";
-      dl.style.padding = "8px 10px";
-      card.appendChild(dl);
-      wrap.appendChild(card);
-
-      const audio = document.createElement("audio");
-      audio.controls = true;
-      audio.preload = "none";
-      audio.className = "audio-wrap hidden";
-      wrap.appendChild(audio);
-
-      const noteEl = makeEl("div", "note hidden", "");
-      wrap.appendChild(noteEl);
-
-      dl.addEventListener("click", async () => {
-        try {
-          const blob = await extractEntry(entry);
-          const a = document.createElement("a");
-          a.href = objectUrl(blob);
-          a.download = baseName(name);
-          a.click();
-        } catch (e) {
-          alert(e.message);
+      };
+      box._lazyLoad = async () => {
+        if (img.dataset.loaded === "1") return;
+        const cached = mediaLru.get(entryKey);
+        if (cached) {
+          revealImage(cached.url);
+          return;
         }
+        const blob = await extractEntry(entry);
+        revealImage(cacheMediaUrl(entryKey, blob));
+      };
+
+      box.addEventListener("click", () => {
+        const imgIdx = allImagesList.findIndex(
+          (x) => x.msgIndex === msg.index && normKey(x.entry.name) === entryKey
+        );
+        openLightbox(imgIdx >= 0 ? imgIdx : 0);
       });
 
-      b.addEventListener("click", async () => {
-        b.disabled = true;
-        b.textContent = "جاري التحضير…";
-        noteEl.classList.add("hidden");
-        try {
-          const blob = await extractEntry(entry);
-          const isOpusLike = ext === "opus" || ext === "ogg";
-
-          async function playViaWasmFallback() {
-            b.textContent = "فك ترميز OPUS…";
-            const wavUrl = await decodeOpusBlobToWavUrl(blob, normKey(entry.name));
-            audio.src = wavUrl;
-            audio.classList.remove("hidden");
-            await audio.play();
-            b.classList.add("hidden");
-            noteEl.textContent = "تم تشغيل الرسالة الصوتية عبر مفكك OPUS المحلي (دون إنترنت).";
-            noteEl.classList.remove("hidden");
-          }
-
-          if (isOpusLike && !supportsNativeOpus()) {
-            await playViaWasmFallback();
-            return;
-          }
-
-          audio.src = objectUrl(blob);
-          audio.classList.remove("hidden");
-          try {
-            await audio.play();
-            b.classList.add("hidden");
-          } catch (playErr) {
-            if (isOpusLike) {
-              await playViaWasmFallback();
-            } else {
-              throw playErr;
-            }
-          }
-        } catch (e) {
-          b.disabled = false;
-          b.textContent = "إعادة المحاولة";
-          noteEl.textContent = "تعذّر التشغيل: " + (e.message || e.name);
-          noteEl.classList.remove("hidden");
-        }
-      });
-    } else if (["mp4", "mov", "m4v"].includes(ext)) {
-      const b = makeEl("button", "secondary", "عرض الفيديو (" + baseName(name) + ")");
-      b.type = "button";
-      wrap.appendChild(b);
-      const v = document.createElement("video");
-      v.controls = true;
-      v.playsInline = true;
-      v.className = "hidden";
-      wrap.appendChild(v);
-      b.addEventListener("click", async () => {
-        b.disabled = true;
-        b.textContent = "جاري التحميل…";
-        try {
-          const blob = await extractEntry(entry);
-          v.src = objectUrl(blob);
-          v.classList.remove("hidden");
-          b.remove();
-        } catch (e) {
-          b.disabled = false;
-          b.textContent = "إعادة المحاولة";
-          alert(e.message);
-        }
-      });
-    } else {
-      const card = makeEl("div", "filecard");
-      card.appendChild(makeEl("div", "fileicon", "📎"));
-      card.appendChild(makeEl("div", "filename", baseName(name)));
-      const b = makeEl("button", "", "حفظ");
-      b.type = "button";
-      card.appendChild(b);
-      wrap.appendChild(card);
-      b.addEventListener("click", async () => {
-        try {
-          const blob = await extractEntry(entry);
-          const a = document.createElement("a");
-          a.href = objectUrl(blob);
-          a.download = baseName(name);
-          a.click();
-        } catch (e) {
-          alert(e.message);
-        }
-      });
+      wrap.appendChild(box);
+      observeLazy(box);
+      return;
     }
-  }
 
-  function renderAttachment(parent, msg) {
-    const names = extractAttachments(msg.body);
-    if (!names.length) return;
-    const wrap = makeEl("div", "attachment");
-    parent.appendChild(wrap);
-    for (const name of names) {
-      renderAttachmentItem(wrap, name);
+    if (["opus", "ogg", "mp3", "m4a", "aac", "wav", "amr", "3gp"].includes(ext)) {
+      const voiceEl = createVoicePlayerElement(entry, name);
+      wrap.appendChild(voiceEl);
+      observeLazy(voiceEl);
+      return;
     }
-  }
 
-  function renderMessages() {
-    messagesEl.innerHTML = "";
-    const q = searchEl.value.trim().toLowerCase();
-    const list = q
-      ? allMessages.filter((m) => (m.body + " " + m.sender).toLowerCase().includes(q))
-      : allMessages;
-    resultInfo.textContent = q
-      ? `نتائج البحث: ${list.length} من ${allMessages.length} رسالة`
-      : `عدد الرسائل: ${allMessages.length} رسالة`;
+    if (["mp4", "mov", "m4v"].includes(ext)) {
+      const vbox = makeEl("div", "media-video-wrap");
+      const video = document.createElement("video");
+      video.controls = true;
+      video.playsInline = true;
+      video.preload = "metadata";
+      vbox.appendChild(video);
 
-    const start = q ? Math.max(0, list.length - 500) : visibleStart;
-    if (!q && start > 0) olderBtn.classList.remove("hidden");
-    else olderBtn.classList.add("hidden");
+      const entryKey = normKey(entry.name);
+      vbox._lazyLoad = async () => {
+        if (video.dataset.loaded === "1") return;
+        const cached = mediaLru.get(entryKey);
+        if (cached) {
+          video.src = cached.url;
+          video.dataset.loaded = "1";
+          return;
+        }
+        const blob = await extractEntry(entry);
+        video.src = cacheMediaUrl(entryKey, blob);
+        video.dataset.loaded = "1";
+      };
 
-    const showSenderName = sendersList.length > 2;
-    let day = "";
-    const frag = document.createDocumentFragment();
-    for (const m of list.slice(start)) {
-      if (m.dayKey !== day) {
-        frag.appendChild(makeEl("div", "day", m.dayKey));
-        day = m.dayKey;
+      wrap.appendChild(vbox);
+      observeLazy(vbox);
+      return;
+    }
+
+    // Document attachment card (auto-ready local open/save on tap)
+    const card = makeEl("div", "doc-card");
+    card.appendChild(makeEl("div", "doc-badge", ext.slice(0, 4) || "FILE"));
+    const info = makeEl("div", "doc-info");
+    info.appendChild(makeEl("div", "doc-name", baseName(name)));
+    info.appendChild(makeEl("div", "doc-size", entry.uncompSize ? formatBytes(entry.uncompSize) : "مرفق"));
+    card.appendChild(info);
+    card.addEventListener("click", async () => {
+      try {
+        const blob = await extractEntry(entry);
+        const url = cacheMediaUrl(normKey(entry.name), blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = baseName(name);
+        a.click();
+      } catch (e) {
+        alert(e.message);
       }
+    });
+    wrap.appendChild(card);
+  }
+
+  // ---- Block-Based Virtualized Continuous Chat Renderer ----
+  function renderBlockContent(block) {
+    if (block.rendered) return;
+    const frag = document.createDocumentFragment();
+    const showSenderName = sendersList.length > 2;
+    let prevDay = block.start > 0 ? allMessages[block.start - 1].dayKey : "";
+    let prevSender = block.start > 0 ? allMessages[block.start - 1].sender : "";
+
+    for (let i = block.start; i < block.end; i++) {
+      const m = allMessages[i];
+      const dayChanged = m.dayKey !== prevDay;
+      if (dayChanged) {
+        frag.appendChild(makeEl("div", "day", m.dayKey));
+        prevDay = m.dayKey;
+      }
+
       const mine = isMine(m.sender);
-      const row = makeEl("div", "msgrow " + (mine ? "me" : "them"));
+      const firstInGroup = dayChanged || m.sender !== prevSender;
+      prevSender = m.sender;
+
+      const row = makeEl(
+        "div",
+        "msgrow " + (mine ? "me" : "them") + (firstInGroup ? " first-in-group" : "")
+      );
+      row.dataset.msgIdx = String(m.index);
+      if (m.index === activeSearchMsgIndex) row.classList.add("search-active");
+
       const bubble = makeEl("div", "bubble");
-      if (!mine && (showSenderName || !myName)) {
+      if (!mine && firstInGroup && (showSenderName || !myName)) {
         if (m.sender && m.sender !== "WhatsApp") {
           bubble.appendChild(makeEl("div", "sender", m.sender));
         }
       }
-      const atts = extractAttachments(m.body);
-      const body = cleanBodyText(m.body, atts);
-      if (body) bubble.appendChild(makeEl("div", "body", body));
-      renderAttachment(bubble, m);
+
+      if (m.atts && m.atts.length) {
+        const attWrap = makeEl("div", "attachment");
+        for (const attName of m.atts) {
+          renderAttachmentItem(attWrap, attName, m);
+        }
+        bubble.appendChild(attWrap);
+      }
+
+      if (m.cleanBody) {
+        const bodyEl = makeEl("div", "body");
+        bodyEl.setAttribute("dir", "auto");
+        appendHighlightedText(bodyEl, m.cleanBody, searchQuery);
+        bubble.appendChild(bodyEl);
+      }
+
+      // Authentic timestamp only (no fabricated delivery ticks when export has none)
       const meta = makeEl("div", "meta", m.time || "");
-      if (mine) meta.appendChild(makeEl("span", "ticks", "✓✓"));
       bubble.appendChild(meta);
       row.appendChild(bubble);
       frag.appendChild(row);
     }
-    if (!list.length) {
-      frag.appendChild(makeEl("div", "empty", "ما لقيت رسائل مطابقة."));
-    }
-    messagesEl.appendChild(frag);
+
+    block.el.style.height = "";
+    block.el.style.minHeight = "";
+    block.el.appendChild(frag);
+    block.rendered = true;
+    block.height = block.el.offsetHeight || block.height;
   }
 
-  function populateMeSelect() {
-    meSelect.innerHTML = "";
-    if (sendersList.length < 2) {
-      meSelectWrap.classList.add("hidden");
+  function unrenderBlockContent(block) {
+    if (!block.rendered) return;
+    const h = block.el.offsetHeight;
+    if (h > 0) block.height = h;
+    block.el.style.height = block.height + "px";
+    block.el.textContent = "";
+    block.rendered = false;
+  }
+
+  function updateVirtualWindow() {
+    if (!blocks.length) return;
+    if (allMessages.length <= VIRTUAL_THRESHOLD) {
+      for (const b of blocks) {
+        if (!b.rendered) renderBlockContent(b);
+      }
       return;
     }
+
+    const scrollTop = chatScroller.scrollTop;
+    const viewH = chatScroller.clientHeight || 800;
+    const renderTop = Math.max(0, scrollTop - 1600);
+    const renderBottom = scrollTop + viewH + 1600;
+    const keepTop = Math.max(0, scrollTop - 3200);
+    const keepBottom = scrollTop + viewH + 3200;
+
+    // Track cumulative height offsets to determine visible blocks
+    let y = 0;
+    let scrollDelta = 0;
+
+    for (let i = 0; i < blocks.length; i++) {
+      const b = blocks[i];
+      const bTop = y;
+      const bH = b.rendered ? b.el.offsetHeight : b.height;
+      const bBot = bTop + bH;
+      const inRender = bBot >= renderTop && bTop <= renderBottom;
+      const inKeep = bBot >= keepTop && bTop <= keepBottom;
+
+      if (inRender && !b.rendered) {
+        const oldH = b.height;
+        renderBlockContent(b);
+        const newH = b.el.offsetHeight || oldH;
+        b.height = newH;
+        if (bTop < scrollTop) {
+          scrollDelta += newH - oldH;
+        }
+      } else if (!inKeep && b.rendered) {
+        unrenderBlockContent(b);
+      }
+      y += b.rendered ? b.el.offsetHeight : b.height;
+    }
+
+    if (scrollDelta !== 0) {
+      chatScroller.scrollTop += scrollDelta;
+    }
+  }
+
+  function scheduleVirtualUpdate() {
+    if (virtualRafPending) return;
+    virtualRafPending = true;
+    requestAnimationFrame(() => {
+      virtualRafPending = false;
+      updateVirtualWindow();
+      updateScrollBottomFab();
+    });
+  }
+
+  function updateScrollBottomFab() {
+    const distFromBottom =
+      chatScroller.scrollHeight - (chatScroller.scrollTop + chatScroller.clientHeight);
+    scrollBottomBtn.classList.toggle("hidden", distFromBottom < 300);
+  }
+
+  function buildMessageBlocks(scrollToBottom = true) {
+    messagesEl.innerHTML = "";
+    blocks = [];
+    if (!allMessages.length) {
+      messagesEl.appendChild(makeEl("div", "empty", "لا توجد رسائل للعرض."));
+      return;
+    }
+
+    for (let start = 0; start < allMessages.length; start += BLOCK_SIZE) {
+      const end = Math.min(allMessages.length, start + BLOCK_SIZE);
+      const estHeight = (end - start) * 74;
+      const el = makeEl("div", "vblock");
+      el.dataset.block = String(blocks.length);
+      if (allMessages.length > VIRTUAL_THRESHOLD) {
+        el.style.height = estHeight + "px";
+      }
+      messagesEl.appendChild(el);
+      blocks.push({ start, end, el, height: estHeight, rendered: false });
+    }
+
+    if (allMessages.length <= VIRTUAL_THRESHOLD) {
+      for (const b of blocks) renderBlockContent(b);
+    } else {
+      // Pre-render the bottom blocks immediately so scrolling to newest is exact
+      const startB = Math.max(0, blocks.length - 4);
+      for (let i = startB; i < blocks.length; i++) renderBlockContent(blocks[i]);
+    }
+
+    if (scrollToBottom) {
+      chatScroller.scrollTop = chatScroller.scrollHeight;
+      requestAnimationFrame(() => {
+        chatScroller.scrollTop = chatScroller.scrollHeight;
+        updateScrollBottomFab();
+      });
+    }
+  }
+
+  function rerenderRenderedBlocksOnly() {
+    for (const b of blocks) {
+      if (b.rendered) {
+        b.el.textContent = "";
+        b.rendered = false;
+        renderBlockContent(b);
+      }
+    }
+  }
+
+  function scrollToMessageIndex(msgIdx) {
+    if (msgIdx < 0 || msgIdx >= allMessages.length) return;
+    const bIdx = Math.floor(msgIdx / BLOCK_SIZE);
+    for (let i = Math.max(0, bIdx - 1); i <= Math.min(blocks.length - 1, bIdx + 1); i++) {
+      if (!blocks[i].rendered) renderBlockContent(blocks[i]);
+    }
+    const row = messagesEl.querySelector(`.msgrow[data-msg-idx="${msgIdx}"]`);
+    if (row) {
+      row.scrollIntoView({ block: "center", behavior: "auto" });
+      scheduleVirtualUpdate();
+    }
+  }
+
+  // ---- WhatsApp In-Chat Search (Section 3) ----
+  function runSearch(query) {
+    searchQuery = (query || "").trim();
+    searchMatches = [];
+    searchCursor = -1;
+    activeSearchMsgIndex = -1;
+
+    if (!searchQuery) {
+      searchCounter.textContent = "";
+      searchPrevBtn.disabled = true;
+      searchNextBtn.disabled = true;
+      rerenderRenderedBlocksOnly();
+      return;
+    }
+
+    const normQ = normSearchText(searchQuery);
+    for (let i = 0; i < allMessages.length; i++) {
+      if (allMessages[i].searchNorm.includes(normQ)) {
+        searchMatches.push(i);
+      }
+    }
+
+    if (!searchMatches.length) {
+      searchCounter.textContent = "0 نتائج";
+      searchPrevBtn.disabled = true;
+      searchNextBtn.disabled = true;
+      rerenderRenderedBlocksOnly();
+      return;
+    }
+
+    // Jump to newest match first (WhatsApp behavior)
+    searchCursor = searchMatches.length - 1;
+    goToSearchResult(searchCursor);
+  }
+
+  function goToSearchResult(cursor) {
+    if (!searchMatches.length) return;
+    searchCursor = Math.max(0, Math.min(searchMatches.length - 1, cursor));
+    activeSearchMsgIndex = searchMatches[searchCursor];
+    searchCounter.textContent = `${searchCursor + 1} من ${searchMatches.length}`;
+    searchPrevBtn.disabled = searchCursor <= 0;
+    searchNextBtn.disabled = searchCursor >= searchMatches.length - 1;
+
+    rerenderRenderedBlocksOnly();
+    scrollToMessageIndex(activeSearchMsgIndex);
+  }
+
+  function openSearchBar() {
+    savedScrollBeforeSearch = chatScroller.scrollTop;
+    searchBar.classList.remove("hidden");
+    searchInput.focus();
+    // Preserve exact scroll position when opening search
+    chatScroller.scrollTop = savedScrollBeforeSearch;
+  }
+
+  function closeSearchBar() {
+    const hadQuery = !!searchQuery;
+    searchBar.classList.add("hidden");
+    searchInput.value = "";
+    searchQuery = "";
+    searchMatches = [];
+    searchCursor = -1;
+    activeSearchMsgIndex = -1;
+    searchCounter.textContent = "";
+    searchPrevBtn.disabled = true;
+    searchNextBtn.disabled = true;
+    if (hadQuery) {
+      rerenderRenderedBlocksOnly();
+    }
+    chatScroller.scrollTop = savedScrollBeforeSearch;
+  }
+
+  // ---- Full-Screen Lightbox Viewer (Section 2) ----
+  function applyLightboxTransform() {
+    lbImg.style.transform = `translate(${lbTx}px, ${lbTy}px) scale(${lbScale})`;
+    lbZoomResetBtn.textContent = Math.round(lbScale * 100) + "%";
+  }
+
+  function resetLightboxZoom() {
+    lbScale = 1;
+    lbTx = 0;
+    lbTy = 0;
+    applyLightboxTransform();
+  }
+
+  async function openLightbox(index) {
+    if (!allImagesList.length) return;
+    lbIndex = Math.max(0, Math.min(allImagesList.length - 1, index));
+    const item = allImagesList[lbIndex];
+    resetLightboxZoom();
+
+    lbSender.textContent = item.sender || contactName;
+    lbDate.textContent = `${item.dayKey} • ${item.time}`;
+    lbCounter.textContent = `${lbIndex + 1} / ${allImagesList.length}`;
+    lbPrevBtn.classList.toggle("hidden", lbIndex <= 0);
+    lbNextBtn.classList.toggle("hidden", lbIndex >= allImagesList.length - 1);
+    lightbox.classList.remove("hidden");
+
+    const entryKey = normKey(item.entry.name);
+    lbCurrentName = baseName(item.entry.name);
+    const cached = mediaLru.get(entryKey);
+    if (cached) {
+      lbCurrentUrl = cached.url;
+      lbImg.src = cached.url;
+      return;
+    }
+    const blob = await extractEntry(item.entry);
+    const url = cacheMediaUrl(entryKey, blob);
+    if (lbIndex === index) {
+      lbCurrentUrl = url;
+      lbImg.src = url;
+    }
+  }
+
+  function closeLightbox() {
+    lightbox.classList.add("hidden");
+    lbImg.removeAttribute("src");
+    resetLightboxZoom();
+  }
+
+  // Lightbox touch & pointer interactions (pinch zoom, pan, double-tap, swipe nav)
+  let lbStartDist = 0;
+  let lbStartScale = 1;
+  let lbSwipeX = 0;
+  let lbPanStartX = 0;
+  let lbPanStartY = 0;
+  let lbPanOrigTx = 0;
+  let lbPanOrigTy = 0;
+  let lbPanning = false;
+
+  lbStage.addEventListener("dblclick", () => {
+    if (lbScale > 1.1) resetLightboxZoom();
+    else {
+      lbScale = 2.5;
+      lbTx = 0;
+      lbTy = 0;
+      applyLightboxTransform();
+    }
+  });
+
+  lbStage.addEventListener("touchstart", (e) => {
+    if (e.touches.length === 2) {
+      lbStartDist = Math.hypot(
+        e.touches[0].clientX - e.touches[1].clientX,
+        e.touches[0].clientY - e.touches[1].clientY
+      );
+      lbStartScale = lbScale;
+    } else if (e.touches.length === 1) {
+      lbSwipeX = e.touches[0].clientX;
+      lbPanStartX = e.touches[0].clientX;
+      lbPanStartY = e.touches[0].clientY;
+      lbPanOrigTx = lbTx;
+      lbPanOrigTy = lbTy;
+      lbPanning = lbScale > 1.05;
+    }
+  }, { passive: true });
+
+  lbStage.addEventListener("touchmove", (e) => {
+    if (e.touches.length === 2 && lbStartDist > 0) {
+      const dist = Math.hypot(
+        e.touches[0].clientX - e.touches[1].clientX,
+        e.touches[0].clientY - e.touches[1].clientY
+      );
+      lbScale = Math.max(1, Math.min(4, lbStartScale * (dist / lbStartDist)));
+      applyLightboxTransform();
+    } else if (e.touches.length === 1 && lbPanning) {
+      lbTx = lbPanOrigTx + (e.touches[0].clientX - lbPanStartX);
+      lbTy = lbPanOrigTy + (e.touches[0].clientY - lbPanStartY);
+      applyLightboxTransform();
+    }
+  }, { passive: true });
+
+  lbStage.addEventListener("touchend", (e) => {
+    if (e.touches.length === 0 && !lbPanning && lbScale <= 1.05 && lbSwipeX) {
+      const dx = (e.changedTouches[0]?.clientX || lbSwipeX) - lbSwipeX;
+      if (dx > 60 && lbIndex > 0) openLightbox(lbIndex - 1);
+      else if (dx < -60 && lbIndex < allImagesList.length - 1) openLightbox(lbIndex + 1);
+    }
+    lbSwipeX = 0;
+    lbPanning = false;
+  });
+
+  lbZoomInBtn.addEventListener("click", () => {
+    lbScale = Math.min(4, lbScale + 0.5);
+    applyLightboxTransform();
+  });
+  lbZoomOutBtn.addEventListener("click", () => {
+    lbScale = Math.max(1, lbScale - 0.5);
+    if (lbScale === 1) { lbTx = 0; lbTy = 0; }
+    applyLightboxTransform();
+  });
+  lbZoomResetBtn.addEventListener("click", resetLightboxZoom);
+  lbPrevBtn.addEventListener("click", () => { if (lbIndex > 0) openLightbox(lbIndex - 1); });
+  lbNextBtn.addEventListener("click", () => { if (lbIndex < allImagesList.length - 1) openLightbox(lbIndex + 1); });
+  lbCloseBtn.addEventListener("click", closeLightbox);
+  lbDownloadBtn.addEventListener("click", () => {
+    if (!lbCurrentUrl) return;
+    const a = document.createElement("a");
+    a.href = lbCurrentUrl;
+    a.download = lbCurrentName || "whatsapp-image.jpg";
+    a.click();
+  });
+
+  // ---- Header & Identity Modal Updates ----
+  function refreshHeader() {
+    const modeLabels = {
+      "full-zip": "محفوظة كاملة • دون إنترنت",
+      essential: "وضع توفير المساحة • دون إنترنت",
+      "idb-essential": "البديل المحلي • دون إنترنت",
+      direct: "عرض مباشر من الملف",
+      txt: "ملف نصي"
+    };
+    titleEl.textContent = contactName || "محادثة واتساب";
+    const firstChar = (contactName || "و").trim().charAt(0).toUpperCase();
+    contactAvatarEl.textContent = firstChar || "و";
+    subEl.textContent = `${allMessages.length} رسالة • ${modeLabels[currentMode] || ""}`;
+  }
+
+  function showChatView() {
+    document.body.classList.add("in-chat");
+    welcomeWrap.classList.add("hidden");
+    chatArea.classList.remove("hidden");
+    headerBackBtn.classList.remove("hidden");
+    toggleSearchBtn.classList.remove("hidden");
+    chatMenuWrap.classList.remove("hidden");
+    deleteBtn.classList.add("hidden");
+    refreshHeader();
+    hideProgress();
+    setRecoveryActions({});
+    sayStatus("");
+    buildMessageBlocks(true);
+  }
+
+  function showWelcomeView(statusMsg, statusKind) {
+    document.body.classList.remove("in-chat");
+    chatArea.classList.add("hidden");
+    searchBar.classList.add("hidden");
+    welcomeWrap.classList.remove("hidden");
+    headerBackBtn.classList.add("hidden");
+    toggleSearchBtn.classList.add("hidden");
+    chatMenuWrap.classList.add("hidden");
+    chatMenuPop.classList.add("hidden");
+    titleEl.textContent = "محادثتي";
+    contactAvatarEl.textContent = "♡";
+    subEl.textContent = "عارض محادثات واتساب الخاص";
+    deleteBtn.classList.toggle("hidden", !allMessages.length || currentMode === "direct" || currentMode === "txt");
+    setRecoveryActions({ backToChat: allMessages.length > 0 });
+    if (statusMsg !== undefined) sayStatus(statusMsg, statusKind);
+    updateStorageInfo();
+  }
+
+  function openIdentityModal() {
+    chatMenuPop.classList.add("hidden");
+    meSelect.innerHTML = "";
     const autoOpt = document.createElement("option");
     autoOpt.value = "";
-    autoOpt.textContent = contactName ? `تلقائي (غير ${contactName})` : "تلقائي";
+    autoOpt.textContent = "تلقائي (Tala Abusheha إن وُجدت)";
     meSelect.appendChild(autoOpt);
     for (const s of sendersList) {
       const opt = document.createElement("option");
@@ -1186,61 +2161,51 @@
       meSelect.appendChild(opt);
     }
     meSelect.value = myName || "";
-    meSelectWrap.classList.remove("hidden");
+    contactNameInput.value = contactDisplayOverride || contactName || "";
+    identityModal.classList.remove("hidden");
   }
 
-  function showChatView(metaInfo) {
-    const modeLabels = {
-      "full-zip": "محفوظة كاملة • دون إنترنت",
-      essential: "وضع توفير المساحة (النص + الصوتيات والصور)",
-      "idb-essential": "وضع البديل المحلي (النص + الصوتيات)",
-      direct: "عرض مباشر من الملف (مؤقت)",
-      txt: "ملف نصي فقط"
-    };
-    const label = modeLabels[currentMode] || "";
-    modeBadge.textContent = label;
-    modeBadge.classList.toggle("hidden", !label);
-
-    titleEl.textContent = contactName || "محادثة واتساب";
-    subEl.textContent =
-      (metaInfo && metaInfo.sub) ||
-      `${allMessages.length} رسالة • ${label}`;
-
-    populateMeSelect();
-    visibleStart = Math.max(0, allMessages.length - PAGE_SIZE);
-    welcome.classList.add("hidden");
-    chatArea.classList.remove("hidden");
-    deleteBtn.classList.toggle("hidden", currentMode === "direct" || currentMode === "txt");
-    hideProgress();
-    setRecoveryActions({});
-    sayStatus("");
-    renderMessages();
+  // ---- Archive Indexing & Loading ----
+  function collectImagesList(messages) {
+    const list = [];
+    const imgExts = new Set(["jpg", "jpeg", "png", "webp", "gif", "heic"]);
+    for (const msg of messages) {
+      for (const att of msg.atts || []) {
+        const ext = (baseName(att).split(".").pop() || "").toLowerCase();
+        if (!imgExts.has(ext)) continue;
+        const entry = findEntry(att);
+        if (entry) {
+          list.push({
+            msgIndex: msg.index,
+            entry,
+            sender: msg.sender,
+            dayKey: msg.dayKey,
+            time: msg.time,
+            name: att
+          });
+        }
+      }
+    }
+    return list;
   }
 
-  // ---- Archive Activation Helpers ----
   async function indexAndParseZip(file, fileName) {
     sayStatus("جاري فهرسة الأرشيف وقراءة الرسائل عبر القراءة المتدفقة…");
     setProgress(5, "قراءة فهرس ZIP…");
     const parsedEntries = await readZipDirectory(file);
-    if (!parsedEntries.length) {
-      throw new Error("الأرشيف فارغ أو لا يحتوي على ملفات صالحة.");
-    }
+    if (!parsedEntries.length) throw new Error("الأرشيف فارغ أو لا يحتوي على ملفات صالحة.");
     const txts = parsedEntries.filter((e) => e.name.toLowerCase().endsWith(".txt"));
-    if (!txts.length) {
-      throw new Error("لم أجد ملف TXT للمحادثة داخل ZIP.");
-    }
+    if (!txts.length) throw new Error("لم أجد ملف TXT للمحادثة داخل ZIP.");
     const chosen =
       txts.find((e) => /(?:^|\/)_?chat\.txt$/i.test(e.name)) ||
       txts.find((e) => /chat|محادثة|دردشة/i.test(baseName(e.name))) ||
       txts[0];
 
-    setProgress(10, "فك ضغط وقراءة نص المحادثة…");
+    setProgress(12, "فك ضغط وقراءة نص المحادثة…");
     const txtBlob = await extractFromZipFile(file, chosen);
     const chatText = await txtBlob.text();
     const msgs = parseChat(chatText);
-    if (!msgs.length) {
-      throw new Error("لم أستطع التعرّف على تنسيق الرسائل داخل " + baseName(chosen));
-    }
+    if (!msgs.length) throw new Error("لم أستطع التعرّف على تنسيق الرسائل داخل " + baseName(chosen));
     return {
       entries: parsedEntries,
       chosenTxtName: chosen.name,
@@ -1250,33 +2215,39 @@
     };
   }
 
-  function applyLoadedData({ file, parsed, fileName, mode, savedMyName, essMap }) {
-    revokeUrls();
+  function applyLoadedData({ file, parsed, fileName, mode, savedMyName, savedContactDisplay, essMap }) {
+    clearMediaCaches();
     zipFile = file || null;
     entries = parsed.entries || [];
     buildEntryIndexes(entries);
     essentialMap = essMap || new Map();
     allMessages = parsed.messages;
     sendersList = computeSenders(allMessages);
-    contactName = parsed.contactGuess || "";
-    myName = resolveMyName(sendersList, contactName, savedMyName);
+    const identity = resolveIdentity(
+      sendersList,
+      parsed.contactGuess || guessContactFromFileName(fileName),
+      savedMyName,
+      savedContactDisplay
+    );
+    myName = identity.myName;
+    contactName = identity.contactName;
+    contactDisplayOverride = identity.contactDisplayOverride;
     currentArchiveName = fileName;
     currentMode = mode;
+    allImagesList = collectImagesList(allMessages);
   }
 
-  // ---- Worker Chunked OPFS Save ----
+  // ---- OPFS Chunked Save & Essential Mode ----
   async function saveFullZipToOpfs(file, parsed, forceRestart = false) {
     if (!hasOPFS()) {
       const err = new Error("OPFS غير مدعوم في هذا المتصفح.");
       err.name = "NotSupportedError";
       throw err;
     }
-
     if (navigator.storage && navigator.storage.persist) {
       try { await navigator.storage.persist(); } catch (_) {}
     }
 
-    // Account for existing saved archive if replacing.
     let existingSize = 0;
     const dir = await getAppDir();
     if (currentMeta && currentMeta.activeArchive) {
@@ -1291,10 +2262,9 @@
       const free = Math.max(0, (est.quota || 0) - (est.usage || 0));
       if (est.quota && file.size > free * 0.96) {
         if (existingSize > 0 && file.size <= (free + existingSize) * 0.95) {
-          // Old archive occupies quota; let user know or remove old staging? Don't silently delete old archive without keeping safe fallback!
           throw Object.assign(
             new Error(
-              `المساحة الحرة الحالية (${formatBytes(free)}) لا تكفي للاحتفاظ بالمحادثة القديمة (${formatBytes(existingSize)}) والجديدة (${formatBytes(file.size)}) معاً أثناء النسخ الآمن. احذفي المحادثة المحفوظة أولاً ثم أعيدي الاستيراد، أو استخدمي «وضع توفير المساحة».`
+              `المساحة الحرة الحالية (${formatBytes(free)}) لا تكفي للاحتفاظ بالمحادثة القديمة (${formatBytes(existingSize)}) والجديدة (${formatBytes(file.size)}) معاً أثناء النسخ الآمن. احذفي المحادثة القديمة أولاً أو استخدمي «وضع توفير المساحة».`
             ),
             { name: "QuotaExceededError" }
           );
@@ -1328,6 +2298,8 @@
     let offset = initRes ? initRes.resumeOffset : 0;
     const startedAt = performance.now();
     const initialOffset = offset;
+    const senders = computeSenders(parsed.messages);
+    const id = resolveIdentity(senders, parsed.contactGuess, "", "");
 
     if (useWorker) {
       let chunkIndex = 0;
@@ -1336,11 +2308,7 @@
           const end = Math.min(total, offset + CHUNK_SIZE);
           const buf = await readSliceWithRetry(file, offset, end);
           const isLast = end >= total;
-          await callWorker(
-            "writeChunk",
-            { offset, buffer: buf, isLast },
-            [buf]
-          );
+          await callWorker("writeChunk", { offset, buffer: buf, isLast }, [buf]);
           offset = end;
           chunkIndex++;
           const pct = (offset / total) * 100;
@@ -1351,7 +2319,7 @@
             `${Math.round(pct)}% • ${formatBytes(offset)} / ${formatBytes(total)} • ${formatBytes(speed)}/ث (${initRes.mode})`
           );
           sayStatus(
-            offset > initialOffset && initialOffset > 0 && chunkIndex <= 2
+            initialOffset > 0 && chunkIndex <= 2
               ? `تم استئناف الحفظ من ${formatBytes(initialOffset)}… لا تغلقي التطبيق.`
               : `جاري حفظ الأرشيف بأمان داخل التطبيق… لا تغلقي التطبيق.`
           );
@@ -1373,15 +2341,19 @@
         size: file.size,
         lastModified: file.lastModified || 0,
         contactGuess: parsed.contactGuess,
-        myName: resolveMyName(computeSenders(parsed.messages), parsed.contactGuess, ""),
+        myName: id.myName,
+        contactDisplayName: "",
         chosenTxtName: parsed.chosenTxtName
       };
       const fin = await callWorker("finishStaging", { meta });
       const activeHandle = await dir.getFileHandle(fin.activeArchive);
-      return { savedFile: await activeHandle.getFile(), meta: Object.assign({}, meta, { activeArchive: fin.activeArchive, mode: "full-zip" }) };
+      return {
+        savedFile: await activeHandle.getFile(),
+        meta: Object.assign({}, meta, { activeArchive: fin.activeArchive, mode: "full-zip" })
+      };
     }
 
-    // Main-thread fallback using chunked createWritable (when Web Worker unavailable)
+    // Main-thread chunked createWritable fallback
     const stagingName = "staging_" + Date.now() + ".zip";
     const fh = await dir.getFileHandle(stagingName, { create: true });
     if (typeof fh.createWritable !== "function") {
@@ -1415,7 +2387,8 @@
       size: file.size,
       lastModified: file.lastModified || 0,
       contactGuess: parsed.contactGuess,
-      myName: resolveMyName(computeSenders(parsed.messages), parsed.contactGuess, ""),
+      myName: id.myName,
+      contactDisplayName: "",
       chosenTxtName: parsed.chosenTxtName,
       updated: Date.now()
     };
@@ -1426,7 +2399,6 @@
     return { savedFile: stagingFile, meta };
   }
 
-  // ---- Essential Offline Mode (Fallback when 1.6 GB exceeds iOS quota) ----
   async function saveEssentialOffline(file, parsed) {
     sayStatus("جاري تجهيز وضع توفير المساحة (النص + الصوتيات + الصور)…");
     setProgress(5, "حساب المرفقات الأساسية…");
@@ -1434,13 +2406,12 @@
     const audioExts = new Set(["opus", "ogg", "mp3", "m4a", "aac", "wav", "amr", "3gp"]);
     const imageExts = new Set(["jpg", "jpeg", "png", "webp", "gif"]);
 
-    // Collect referenced attachments (prioritize voice notes first, then images)
     const audioEntries = [];
     const imageEntries = [];
     const seen = new Set();
     buildEntryIndexes(parsed.entries);
     for (const msg of parsed.messages) {
-      for (const attName of extractAttachments(msg.body)) {
+      for (const attName of msg.atts || []) {
         const entry = findEntry(attName);
         if (!entry || seen.has(normKey(entry.name))) continue;
         seen.add(normKey(entry.name));
@@ -1449,7 +2420,6 @@
         else if (imageExts.has(ext)) imageEntries.push(entry);
       }
     }
-    // Also include any unreferenced .opus/.ogg audio files just in case
     for (const entry of parsed.entries) {
       if (seen.has(normKey(entry.name))) continue;
       const ext = (baseName(entry.name).split(".").pop() || "").toLowerCase();
@@ -1458,8 +2428,6 @@
         audioEntries.push(entry);
       }
     }
-
-    // Sort images smaller-first so max number of images fit in remaining quota
     imageEntries.sort((a, b) => a.uncompSize - b.uncompSize);
     const ordered = [...audioEntries, ...imageEntries];
 
@@ -1476,6 +2444,8 @@
     const manifestEntries = [];
     let usedBytes = parsed.chatText.length * 2;
     let skippedCount = 0;
+    const senders = computeSenders(parsed.messages);
+    const id = resolveIdentity(senders, parsed.contactGuess, "", "");
 
     if (hasOPFS()) {
       const chatBuf = new TextEncoder().encode(parsed.chatText).buffer;
@@ -1513,14 +2483,10 @@
             batchBytes = 0;
           }
         } catch (err) {
-          if (err && err.name === "QuotaExceededError") {
-            skippedCount++;
-            break;
-          }
           skippedCount++;
+          if (err && err.name === "QuotaExceededError") break;
         }
-        const pct = 10 + ((i + 1) / totalItems) * 85;
-        setProgress(pct, `حفظ الصوتيات والصور (${i + 1}/${totalItems}) • ${formatBytes(usedBytes)}`);
+        setProgress(10 + ((i + 1) / totalItems) * 85, `حفظ الصوتيات والصور (${i + 1}/${totalItems}) • ${formatBytes(usedBytes)}`);
       }
 
       if (batch.length) {
@@ -1533,7 +2499,8 @@
         name: file.name,
         size: file.size,
         contactGuess: parsed.contactGuess,
-        myName: resolveMyName(computeSenders(parsed.messages), parsed.contactGuess, ""),
+        myName: id.myName,
+        contactDisplayName: "",
         chosenTxtName: parsed.chosenTxtName,
         manifest: manifestEntries,
         skippedCount
@@ -1542,7 +2509,6 @@
       return { mode: "essential", essMap, meta, skippedCount };
     }
 
-    // IndexedDB fallback if OPFS unavailable
     await idbClearAll();
     await idbPut("chat.txt", parsed.chatText);
     for (let i = 0; i < audioEntries.length; i++) {
@@ -1566,7 +2532,8 @@
       name: file.name,
       size: file.size,
       contactGuess: parsed.contactGuess,
-      myName: resolveMyName(computeSenders(parsed.messages), parsed.contactGuess, ""),
+      myName: id.myName,
+      contactDisplayName: "",
       chosenTxtName: parsed.chosenTxtName,
       manifest: manifestEntries,
       skippedCount
@@ -1594,7 +2561,7 @@
           fileName: file.name,
           mode: "txt"
         });
-        showChatView({ sub: "ملف نصي — لا يحتوي على الوسائط" });
+        showChatView();
         return;
       }
 
@@ -1614,10 +2581,11 @@
         parsed,
         fileName: file.name,
         mode: "full-zip",
-        savedMyName: meta.myName
+        savedMyName: meta.myName,
+        savedContactDisplay: meta.contactDisplayName
       });
       currentMeta = meta;
-      showChatView({ sub: `محفوظة كاملة على الجهاز (${formatBytes(savedFile.size)}) • جاهزة دون إنترنت` });
+      showChatView();
       pendingFile = null;
       pendingParsed = null;
       await updateStorageInfo();
@@ -1647,7 +2615,7 @@
     }
   }
 
-  // ---- Restore Saved Conversation on Startup ----
+  // ---- Restore Existing Saved Data (100% Backward Compatible) ----
   async function loadSaved() {
     if (hasOPFS()) {
       try {
@@ -1668,16 +2636,21 @@
             }
             applyLoadedData({
               file: null,
-              parsed: { entries: fakeEntries, chosenTxtName: meta.chosenTxtName || "chat.txt", chatText, messages: msgs, contactGuess: meta.contactGuess || guessContactFromFileName(meta.name || "") },
+              parsed: {
+                entries: fakeEntries,
+                chosenTxtName: meta.chosenTxtName || "chat.txt",
+                chatText,
+                messages: msgs,
+                contactGuess: meta.contactGuess || guessContactFromFileName(meta.name || "")
+              },
               fileName: meta.name || "WhatsApp Chat.zip",
               mode: "essential",
               savedMyName: meta.myName,
+              savedContactDisplay: meta.contactDisplayName,
               essMap
             });
             currentMeta = meta;
-            showChatView({
-              sub: `وضع توفير المساحة • ${msgs.length} رسالة${meta.skippedCount ? ` (استثناء ${meta.skippedCount} ملف كبير)` : ""}`
-            });
+            showChatView();
             return true;
           }
         }
@@ -1693,16 +2666,16 @@
             parsed,
             fileName: originalName,
             mode: "full-zip",
-            savedMyName: meta && meta.myName
+            savedMyName: meta && meta.myName,
+            savedContactDisplay: meta && meta.contactDisplayName
           });
           currentMeta = Object.assign({ activeArchive: archiveName, name: originalName }, meta || {});
-          showChatView({ sub: `محفوظة كاملة (${formatBytes(f.size)}) • جاهزة دون إنترنت` });
+          showChatView();
           return true;
         }
       } catch (_) {}
     }
 
-    // Check IndexedDB fallback
     try {
       const meta = await idbGet("meta");
       const chatText = await idbGet("chat.txt");
@@ -1718,14 +2691,21 @@
           }
           applyLoadedData({
             file: null,
-            parsed: { entries: fakeEntries, chosenTxtName: meta.chosenTxtName || "chat.txt", chatText, messages: msgs, contactGuess: meta.contactGuess || "" },
+            parsed: {
+              entries: fakeEntries,
+              chosenTxtName: meta.chosenTxtName || "chat.txt",
+              chatText,
+              messages: msgs,
+              contactGuess: meta.contactGuess || ""
+            },
             fileName: meta.name || "WhatsApp Chat.zip",
             mode: "idb-essential",
             savedMyName: meta.myName,
+            savedContactDisplay: meta.contactDisplayName,
             essMap
           });
           currentMeta = meta;
-          showChatView({ sub: `البديل المحلي • ${msgs.length} رسالة` });
+          showChatView();
           return true;
         }
       }
@@ -1745,12 +2725,47 @@
           `يوجد استيراد متوقف لملف «${st.fileName}» عند ${pct}% (${formatBytes(st.written)} من ${formatBytes(st.size)}).\nاختاري نفس الملف لاستكمال الحفظ من حيث توقف، أو اضغطي «تجاهل الاستيراد المؤقت».`,
           "warn"
         );
-        setRecoveryActions({
-          discardStaging: true,
-          backToChat: allMessages.length > 0
-        });
+        setRecoveryActions({ discardStaging: true, backToChat: allMessages.length > 0 });
       }
     } catch (_) {}
+  }
+
+  async function deleteSavedConversation() {
+    if (!confirm("هل تريدين حذف المحادثة المحفوظة من هذا التطبيق؟")) return;
+    try {
+      if (hasOPFS()) {
+        try { await callWorker("discardStaging", {}); } catch (_) {}
+        const dir = await getAppDir();
+        if (currentMeta && currentMeta.activeArchive) {
+          try { await dir.removeEntry(currentMeta.activeArchive); } catch (_) {}
+        }
+        try { await dir.removeEntry(LEGACY_ZIP_NAME); } catch (_) {}
+        try { await dir.removeEntry(META_NAME); } catch (_) {}
+        try { await dir.removeEntry(STATE_NAME); } catch (_) {}
+        try { await dir.removeEntry(ESSENTIAL_DIR, { recursive: true }); } catch (_) {}
+      }
+      await idbClearAll();
+      clearMediaCaches();
+      allMessages = [];
+      sendersList = [];
+      allImagesList = [];
+      blocks = [];
+      zipFile = null;
+      entries = [];
+      byExact.clear();
+      byBase.clear();
+      byLoose.clear();
+      essentialMap.clear();
+      currentMeta = null;
+      currentMode = "none";
+      myName = "";
+      contactName = "";
+      contactDisplayOverride = "";
+      messagesEl.innerHTML = "";
+      showWelcomeView("تم حذف النسخة المحفوظة من التطبيق. احتفظي بنسخة ZIP في تطبيق «الملفات» إذا أردتِ.");
+    } catch (e) {
+      alert("تعذّر حذف الملف: " + e.message);
+    }
   }
 
   // ---- Event Listeners ----
@@ -1775,12 +2790,11 @@
         fileName: pendingFile.name,
         mode: res.mode,
         savedMyName: res.meta.myName,
+        savedContactDisplay: res.meta.contactDisplayName,
         essMap: res.essMap
       });
       currentMeta = res.meta;
-      showChatView({
-        sub: `وضع توفير المساحة • ${allMessages.length} رسالة${res.skippedCount ? ` (استثناء ${res.skippedCount} ملف كبير)` : ""}`
-      });
+      showChatView();
       pendingFile = null;
       pendingParsed = null;
       await updateStorageInfo();
@@ -1804,9 +2818,10 @@
       parsed: pendingParsed,
       fileName: pendingFile.name,
       mode: "direct",
-      savedMyName: ""
+      savedMyName: "",
+      savedContactDisplay: ""
     });
-    showChatView({ sub: "عرض مباشر من الملف (لا يستهلك مساحة التخزين)" });
+    showChatView();
   });
 
   discardStagingBtn.addEventListener("click", async () => {
@@ -1832,74 +2847,112 @@
   });
 
   backToChatBtn.addEventListener("click", () => {
-    if (!allMessages.length) return;
-    welcome.classList.add("hidden");
-    chatArea.classList.remove("hidden");
-    setRecoveryActions({});
-    sayStatus("");
+    if (allMessages.length) showChatView();
   });
 
-  $("changeFile").addEventListener("click", () => {
-    chatArea.classList.add("hidden");
-    welcome.classList.remove("hidden");
-    sayStatus("اختاري ملف ZIP آخر.");
-    setRecoveryActions({ backToChat: allMessages.length > 0 });
-    updateStorageInfo();
+  headerBackBtn.addEventListener("click", () => {
+    showWelcomeView("اختاري ملفاً آخر أو اضغطي «العودة للمحادثة المحفوظة».");
   });
 
-  searchEl.addEventListener("input", renderMessages);
-
-  olderBtn.addEventListener("click", () => {
-    visibleStart = Math.max(0, visibleStart - PAGE_SIZE);
-    renderMessages();
+  chatMenuBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    chatMenuPop.classList.toggle("hidden");
   });
 
-  meSelect.addEventListener("change", async () => {
-    myName = meSelect.value;
-    renderMessages();
-    if (currentMeta && (currentMode === "full-zip" || currentMode === "essential" || currentMode === "idb-essential")) {
+  document.addEventListener("click", (e) => {
+    if (!chatMenuWrap.contains(e.target)) {
+      chatMenuPop.classList.add("hidden");
+    }
+  });
+
+  contactHeaderInfo.addEventListener("click", () => {
+    if (allMessages.length && !chatArea.classList.contains("hidden")) openIdentityModal();
+  });
+  contactAvatarEl.addEventListener("click", () => {
+    if (allMessages.length && !chatArea.classList.contains("hidden")) openIdentityModal();
+  });
+  menuIdentityBtn.addEventListener("click", openIdentityModal);
+  menuReplaceBtn.addEventListener("click", () => {
+    chatMenuPop.classList.add("hidden");
+    showWelcomeView("اختاري ملف ZIP آخر لاستبدال المحادثة.");
+  });
+  menuDeleteBtn.addEventListener("click", () => {
+    chatMenuPop.classList.add("hidden");
+    deleteSavedConversation();
+  });
+  deleteBtn.addEventListener("click", deleteSavedConversation);
+
+  closeIdentityBtn.addEventListener("click", () => identityModal.classList.add("hidden"));
+  saveIdentityBtn.addEventListener("click", async () => {
+    const selectedMe = meSelect.value;
+    const customContact = contactNameInput.value.trim();
+    const id = resolveIdentity(
+      sendersList,
+      guessContactFromFileName(currentArchiveName),
+      selectedMe,
+      customContact
+    );
+    myName = id.myName;
+    contactName = id.contactName;
+    contactDisplayOverride = customContact;
+    identityModal.classList.add("hidden");
+    refreshHeader();
+    rerenderRenderedBlocksOnly();
+
+    if (currentMeta && ["full-zip", "essential", "idb-essential"].includes(currentMode)) {
       try {
         currentMeta.myName = myName;
+        currentMeta.contactDisplayName = contactDisplayOverride;
         await writeMetaSafe(currentMeta);
       } catch (_) {}
     }
   });
 
-  deleteBtn.addEventListener("click", async () => {
-    if (!confirm("هل تريدين حذف المحادثة المحفوظة من هذا التطبيق؟")) return;
-    try {
-      if (hasOPFS()) {
-        try { await callWorker("discardStaging", {}); } catch (_) {}
-        const dir = await getAppDir();
-        if (currentMeta && currentMeta.activeArchive) {
-          try { await dir.removeEntry(currentMeta.activeArchive); } catch (_) {}
-        }
-        try { await dir.removeEntry(LEGACY_ZIP_NAME); } catch (_) {}
-        try { await dir.removeEntry(META_NAME); } catch (_) {}
-        try { await dir.removeEntry(STATE_NAME); } catch (_) {}
-        try { await dir.removeEntry(ESSENTIAL_DIR, { recursive: true }); } catch (_) {}
+  // Search events
+  toggleSearchBtn.addEventListener("click", () => {
+    if (searchBar.classList.contains("hidden")) openSearchBar();
+    else closeSearchBar();
+  });
+  searchCloseBtn.addEventListener("click", closeSearchBar);
+  let searchTimer = null;
+  searchInput.addEventListener("input", () => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => runSearch(searchInput.value), 120);
+  });
+  searchInput.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      if (searchMatches.length) {
+        goToSearchResult(searchCursor > 0 ? searchCursor - 1 : searchMatches.length - 1);
       }
-      await idbClearAll();
-      revokeUrls();
-      allMessages = [];
-      sendersList = [];
-      zipFile = null;
-      entries = [];
-      byExact.clear();
-      byBase.clear();
-      byLoose.clear();
-      essentialMap.clear();
-      currentMeta = null;
-      currentMode = "none";
-      chatArea.classList.add("hidden");
-      welcome.classList.remove("hidden");
-      deleteBtn.classList.add("hidden");
-      setRecoveryActions({});
-      sayStatus("تم حذف النسخة المحفوظة من التطبيق. احتفظي بنسخة ZIP في تطبيق «الملفات» إذا أردتِ.");
-      await updateStorageInfo();
-    } catch (e) {
-      alert("تعذّر حذف الملف: " + e.message);
+    } else if (e.key === "Escape") {
+      closeSearchBar();
     }
+  });
+  searchPrevBtn.addEventListener("click", () => {
+    if (searchCursor > 0) goToSearchResult(searchCursor - 1);
+  });
+  searchNextBtn.addEventListener("click", () => {
+    if (searchCursor < searchMatches.length - 1) goToSearchResult(searchCursor + 1);
+  });
+
+  // Virtualized scrolling & jump-to-bottom
+  chatScroller.addEventListener("scroll", scheduleVirtualUpdate, { passive: true });
+  scrollBottomBtn.addEventListener("click", () => {
+    if (!blocks.length) return;
+    const startB = Math.max(0, blocks.length - 4);
+    for (let i = startB; i < blocks.length; i++) renderBlockContent(blocks[i]);
+    chatScroller.scrollTo({ top: chatScroller.scrollHeight, behavior: "smooth" });
+  });
+
+  // Lightbox keyboard shortcuts
+  document.addEventListener("keydown", (e) => {
+    if (lightbox.classList.contains("hidden")) return;
+    if (e.key === "Escape") closeLightbox();
+    else if (e.key === "ArrowLeft" && lbIndex < allImagesList.length - 1) openLightbox(lbIndex + 1);
+    else if (e.key === "ArrowRight" && lbIndex > 0) openLightbox(lbIndex - 1);
+    else if (e.key === "+" || e.key === "=") { lbScale = Math.min(4, lbScale + 0.5); applyLightboxTransform(); }
+    else if (e.key === "-") { lbScale = Math.max(1, lbScale - 0.5); if (lbScale === 1) { lbTx = 0; lbTy = 0; } applyLightboxTransform(); }
   });
 
   // ---- Startup & Service Worker Registration ----

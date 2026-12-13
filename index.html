@@ -2,7 +2,7 @@
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=5,viewport-fit=cover">
 <meta name="theme-color" content="#075e54">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -11,118 +11,422 @@
 <link rel="apple-touch-icon" href="./icons/icon-192.png">
 <title>محادثتي</title>
 <style>
-:root{--green:#075e54;--green2:#128c7e;--sent:#d9fdd3;--received:#fff;--wall:#efeae2;--ink:#17212b;--muted:#667781;--warn:#fff3cd;--warnInk:#664d03;--err:#fde8e8;--errInk:#9b1c1c}
-*{box-sizing:border-box}
-body{margin:0;background:var(--wall);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Tahoma,Arial,sans-serif}
-header{position:sticky;top:0;z-index:5;background:var(--green);color:white;padding:calc(10px + env(safe-area-inset-top)) 14px 10px;box-shadow:0 2px 6px #0002}
-.top{display:flex;align-items:center;gap:11px}
-.avatar{width:42px;height:42px;border-radius:50%;background:#d8f3ec;color:var(--green);display:grid;place-items:center;font-size:22px;font-weight:700;flex-shrink:0}
-.headtext{min-width:0;flex:1}
-.headtext strong{display:block;font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.headtext small{display:block;opacity:.85;font-size:12px;margin-top:3px}
-main{max-width:900px;margin:auto;min-height:calc(100dvh - 64px);padding:12px 9px 30px;background-color:var(--wall);background-image:radial-gradient(#b7aa9830 1px,transparent 1px);background-size:18px 18px}
-.panel{background:#fff;border-radius:16px;padding:16px;margin:8px 0 14px;box-shadow:0 1px 2px #0001}
+:root{
+  --wa-header:#075e54;
+  --wa-teal:#00a884;
+  --wa-teal-dark:#008069;
+  --wa-sent:#d9fdd3;
+  --wa-recv:#ffffff;
+  --wa-wall:#efeae2;
+  --wa-ink:#111b21;
+  --wa-muted:#667781;
+  --wa-blue:#34b7f1;
+  --wa-bar-off:#b5c4c9;
+  --warn:#fff3cd;
+  --warnInk:#664d03;
+  --err:#fde8e8;
+  --errInk:#9b1c1c;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;margin:0;background:var(--wa-wall);color:var(--wa-ink);font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Tahoma,Arial,sans-serif}
+body.in-chat{overflow:hidden}
+.app-shell{display:flex;flex-direction:column;height:100dvh;max-width:980px;margin:0 auto;background:var(--wa-wall);box-shadow:0 0 24px #0001}
+
+/* Header */
+header{position:sticky;top:0;z-index:20;background:var(--wa-header);color:#fff;padding:calc(8px + env(safe-area-inset-top)) 10px 9px;box-shadow:0 1px 4px #0003;flex-shrink:0}
+.top{display:flex;align-items:center;gap:8px;min-height:42px}
+.icon-btn{background:transparent;border:0;color:#fff;width:36px;height:36px;border-radius:50%;display:grid;place-items:center;cursor:pointer;padding:0;flex-shrink:0}
+.icon-btn:active{background:#ffffff22}
+.avatar{width:38px;height:38px;border-radius:50%;background:#dfe5e7;color:#54656f;display:grid;place-items:center;font-size:17px;font-weight:700;flex-shrink:0;cursor:pointer;user-select:none}
+.headtext{min-width:0;flex:1;cursor:pointer}
+.headtext strong{display:block;font-size:16px;font-weight:600;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.headtext small{display:block;opacity:.85;font-size:11.5px;margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.toolbarbtn{background:#ffffff20;color:#fff;border:0;border-radius:16px;padding:6px 12px;font-size:12px;cursor:pointer}
+
+/* Header dropdown menu */
+.menu-wrap{position:relative}
+.menu-pop{position:absolute;top:42px;left:0;min-width:225px;background:#fff;color:var(--wa-ink);border-radius:12px;box-shadow:0 8px 28px #0003;padding:6px 0;z-index:50;border:1px solid #0001}
+.menu-item{display:flex;align-items:center;gap:10px;width:100%;text-align:right;background:transparent;border:0;color:var(--wa-ink);padding:11px 14px;font-size:13.5px;border-radius:0;cursor:pointer}
+.menu-item:hover,.menu-item:active{background:#f5f6f6}
+.menu-item.danger{color:var(--errInk)}
+
+/* In-chat WhatsApp Search Bar */
+.search-bar{display:flex;align-items:center;gap:6px;background:#f0f2f5;padding:7px 10px;border-bottom:1px solid #d9dee2;flex-shrink:0}
+.search-input-wrap{display:flex;align-items:center;flex:1;background:#fff;border-radius:18px;padding:0 10px;gap:6px;min-width:0}
+.search-input-wrap input{flex:1;border:0;outline:0;background:transparent;padding:8px 2px;font-size:14px;color:var(--wa-ink);min-width:0}
+.search-counter{font-size:12px;color:var(--wa-muted);white-space:nowrap;padding:0 4px}
+.search-nav-btn{background:#fff;border:1px solid #d9dee2;color:var(--wa-ink);width:32px;height:32px;border-radius:50%;display:grid;place-items:center;cursor:pointer;padding:0;font-size:12px;flex-shrink:0}
+.search-nav-btn:disabled{opacity:.4;cursor:default}
+.search-close-btn{background:transparent;border:0;color:var(--wa-header);font-size:13px;font-weight:600;padding:6px 8px;cursor:pointer;flex-shrink:0}
+
+/* Welcome / Import Panel */
+#welcomeWrap{flex:1;overflow-y:auto;padding:12px 10px 28px}
+.panel{background:#fff;border-radius:16px;padding:16px;margin:4px auto 14px;box-shadow:0 1px 2px #0001}
 h1{font-size:19px;margin:0 0 8px}
-.sub{font-size:13px;color:var(--muted);line-height:1.7}
+.sub{font-size:13px;color:var(--wa-muted);line-height:1.65}
 .upload{display:block;margin-top:13px;border:2px dashed #9dbdb4;border-radius:13px;padding:16px;text-align:center;background:#f7fffc;cursor:pointer}
 .upload input{display:block;width:100%;margin-top:12px;font-size:14px}
-.note{font-size:12px;color:#52636b;line-height:1.7;margin-top:10px}
-.status{margin-top:10px;font-size:13px;color:var(--green);min-height:20px;white-space:pre-wrap;line-height:1.6}
+.note{font-size:12px;color:#52636b;line-height:1.65;margin-top:10px}
+.status{margin-top:10px;font-size:13px;color:var(--wa-header);min-height:18px;white-space:pre-wrap;line-height:1.6}
 .status.error{color:var(--errInk);background:var(--err);padding:10px 12px;border-radius:10px}
 .status.warn{color:var(--warnInk);background:var(--warn);padding:10px 12px;border-radius:10px}
 .progress{height:8px;background:#e5eeeb;border-radius:9px;overflow:hidden;margin-top:10px}
-.progress>i{display:block;height:100%;width:0;background:var(--green2);transition:width .15s}
+.progress>i{display:block;height:100%;width:0;background:var(--wa-teal);transition:width .15s}
 .pdetail{font-size:12px;color:#52636b;margin-top:6px}
 .actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
 .storage-info{margin-top:12px;padding:10px 12px;background:#f5f8f7;border-radius:10px;font-size:12px;color:#4a5c64;line-height:1.6}
-.tools{display:flex;gap:8px;align-items:center;margin:10px 0;flex-wrap:wrap}
-.tools input{flex:1;min-width:140px;border:0;border-radius:22px;padding:11px 14px;font-size:14px;background:white;outline:none}
-.tools select{border:0;border-radius:18px;padding:8px 10px;font-size:12px;background:white;color:var(--ink);max-width:190px}
-.me-wrap{display:flex;align-items:center;gap:6px;font-size:12px;color:#485a62}
-.badge{display:inline-block;font-size:11px;background:#e2f1ed;color:var(--green);padding:4px 9px;border-radius:12px}
-button{border:0;border-radius:22px;background:var(--green2);color:white;padding:10px 14px;font-size:13px;cursor:pointer}
-button:disabled{opacity:.55;cursor:not-allowed}
-button.secondary{background:#e2f1ed;color:var(--green)}
-button.danger{background:#fde8e8;color:#9b1c1c}
-.day{text-align:center;margin:16px auto 10px;background:#fff8df;color:#59636a;border-radius:8px;padding:5px 11px;width:max-content;max-width:90%;font-size:11px;box-shadow:0 1px 1px #0001}
-.msgrow{display:flex;margin:4px 0;align-items:flex-end}
-.msgrow.me{justify-content:flex-start}
-.msgrow.them{justify-content:flex-end}
-.bubble{max-width:min(84%,650px);padding:7px 9px 5px;border-radius:9px;box-shadow:0 1px 1px #0002;overflow-wrap:anywhere}
-.me .bubble{background:var(--sent);border-top-right-radius:3px}
-.them .bubble{background:var(--received);border-top-left-radius:3px}
-.sender{font-size:11px;font-weight:700;color:#087e70;margin-bottom:4px}
-.body{font-size:14px;line-height:1.55;white-space:pre-wrap;unicode-bidi:plaintext}
-.meta{display:flex;justify-content:flex-end;gap:5px;align-items:center;color:#718087;font-size:10px;margin-top:3px}
-.ticks{color:#53a6cf;font-size:12px}
-.attachment{margin-top:6px;min-width:min(210px,65vw)}
-.attachment img{display:block;max-width:min(100%,320px);max-height:340px;border-radius:8px;object-fit:contain;background:#e9efed}
-.attachment video{width:min(100%,340px);border-radius:8px}
-.filecard{display:flex;gap:9px;align-items:center;background:#f1f5f4;border-radius:9px;padding:10px;direction:ltr;text-align:left;min-width:210px}
-.fileicon{font-size:24px}
-.filename{font-size:12px;overflow-wrap:anywhere;color:#33434a;flex:1}
-audio{width:100%;height:40px;margin-top:6px}
-.audio-wrap{min-width:min(260px,70vw)}
-.missing{font-size:12px;color:#a04b36;background:#fff0e9;padding:8px;border-radius:8px}
-.center{text-align:center;margin:12px}
-.empty{text-align:center;color:var(--muted);padding:35px 10px}
+button.btn{border:0;border-radius:20px;background:var(--wa-teal-dark);color:#fff;padding:9px 14px;font-size:13px;cursor:pointer}
+button.btn:disabled{opacity:.55;cursor:not-allowed}
+button.btn.secondary{background:#e2f1ed;color:var(--wa-header)}
+button.btn.danger{background:var(--err);color:var(--errInk)}
+
+/* WhatsApp Chat Area & Doodle Wallpaper */
+#chatArea{flex:1;display:flex;flex-direction:column;min-height:0;position:relative}
+.chat-scroller{
+  flex:1;
+  overflow-y:auto;
+  overflow-x:hidden;
+  -webkit-overflow-scrolling:touch;
+  padding:10px 10px calc(18px + env(safe-area-inset-bottom));
+  background-color:#efeae2;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140' viewBox='0 0 140 140'%3E%3Cg fill='none' stroke='%23cbbba8' stroke-opacity='0.28' stroke-width='1.3'%3E%3Ccircle cx='22' cy='24' r='8'/%3E%3Cpath d='M65 18l8 14h-16z'/%3E%3Cpath d='M108 26c4-6 12-6 14 2 2 6-7 13-14 16-7-3-16-10-14-16 2-8 10-8 14-2z'/%3E%3Crect x='18' y='74' width='16' height='12' rx='3'/%3E%3Cpath d='M62 78c4-5 12-5 16 0'/%3E%3Ccircle cx='115' cy='84' r='9'/%3E%3Cpath d='M30 116l5 9-10 2z'/%3E%3Cpath d='M78 112v16M70 120h16'/%3E%3C/g%3E%3C/svg%3E");
+  background-size:140px 140px;
+}
+.messages-list{display:flex;flex-direction:column}
+.vblock{width:100%}
+.vspacer{width:100%;flex-shrink:0}
+
+/* Date pills */
+.day{
+  align-self:center;
+  text-align:center;
+  margin:12px auto 8px;
+  background:#ffffffeb;
+  color:#54656f;
+  border-radius:8px;
+  padding:5px 12px;
+  width:max-content;
+  max-width:88%;
+  font-size:11.5px;
+  font-weight:500;
+  box-shadow:0 1px 1px #0001;
+}
+
+/* Message Rows & Bubbles: Physical Left = Incoming, Physical Right = Outgoing */
+.msgrow{display:flex;width:100%;margin:2.5px 0;direction:ltr}
+.msgrow.them{justify-content:flex-start;padding-right:42px}
+.msgrow.me{justify-content:flex-end;padding-left:42px}
+.bubble{
+  position:relative;
+  max-width:min(82%,560px);
+  padding:6px 9px 5px;
+  border-radius:10px;
+  box-shadow:0 1px 1px rgba(11,20,26,.13);
+  overflow-wrap:anywhere;
+  direction:rtl;
+  text-align:start;
+}
+.msgrow.me .bubble{background:var(--wa-sent);border-top-right-radius:2px}
+.msgrow.them .bubble{background:var(--wa-recv);border-top-left-radius:2px}
+.msgrow.me.first-in-group .bubble::after{
+  content:"";position:absolute;top:0;right:-7px;width:8px;height:12px;
+  background:radial-gradient(circle at 100% 100%,transparent 70%,var(--wa-sent) 72%);
+}
+.msgrow.them.first-in-group .bubble::after{
+  content:"";position:absolute;top:0;left:-7px;width:8px;height:12px;
+  background:radial-gradient(circle at 0% 100%,transparent 70%,var(--wa-recv) 72%);
+}
+.msgrow.first-in-group{margin-top:8px}
+.msgrow.search-active .bubble{box-shadow:0 0 0 2.5px #00a884, 0 2px 8px #0002}
+mark.hl{background:#ffe564;color:#111b21;border-radius:3px;padding:0 1px}
+
+.sender{font-size:12px;font-weight:700;color:#068b7a;margin-bottom:3px;unicode-bidi:plaintext}
+.body{font-size:14.5px;line-height:1.45;white-space:pre-wrap;unicode-bidi:plaintext;color:var(--wa-ink)}
+.meta{display:flex;justify-content:flex-end;gap:4px;align-items:center;color:var(--wa-muted);font-size:10.5px;margin-top:3px;direction:ltr;user-select:none}
+
+/* Automatic Image Bubbles */
+.attachment{margin-top:3px;display:flex;flex-direction:column;gap:5px}
+.media-img-wrap{
+  position:relative;
+  border-radius:8px;
+  overflow:hidden;
+  background:#dce5e2;
+  min-width:170px;
+  min-height:130px;
+  max-width:min(100%,300px);
+  cursor:pointer;
+}
+.media-img-wrap img{
+  display:block;
+  width:100%;
+  max-width:300px;
+  max-height:360px;
+  object-fit:cover;
+  border-radius:8px;
+  opacity:0;
+  transition:opacity .2s ease;
+}
+.media-img-wrap.loaded{min-height:0;background:transparent}
+.media-img-wrap.loaded img{opacity:1}
+.media-loading{position:absolute;inset:0;display:grid;place-items:center;font-size:12px;color:#54656f;background:#e5edea}
+
+/* Automatic Video Bubbles */
+.media-video-wrap{position:relative;border-radius:8px;overflow:hidden;background:#000;max-width:min(100%,320px);min-width:210px}
+.media-video-wrap video{display:block;width:100%;max-height:340px;background:#000;border-radius:8px}
+
+/* Real WhatsApp Voice Message Player */
+.voice-msg{
+  display:flex;
+  align-items:center;
+  gap:10px;
+  direction:ltr;
+  min-width:min(255px,68vw);
+  max-width:330px;
+  padding:4px 2px 2px;
+}
+.voice-play{
+  width:38px;height:38px;border-radius:50%;border:0;
+  background:var(--wa-teal);color:#fff;
+  display:grid;place-items:center;cursor:pointer;flex-shrink:0;padding:0;
+}
+.msgrow.me .voice-play{background:var(--wa-teal-dark)}
+.voice-play:disabled{opacity:.6;cursor:wait}
+.voice-body{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px}
+.voice-wave{
+  position:relative;
+  height:28px;
+  display:flex;
+  align-items:center;
+  gap:2px;
+  cursor:pointer;
+  touch-action:none;
+  user-select:none;
+}
+.wbar{
+  flex:1;
+  min-width:2px;
+  border-radius:2px;
+  background:var(--wa-bar-off);
+  transition:background-color .08s linear;
+}
+.wbar.played{background:var(--wa-blue)}
+.msgrow.me .wbar.played{background:#029678}
+.voice-knob{
+  position:absolute;
+  top:50%;
+  left:0%;
+  width:11px;height:11px;border-radius:50%;
+  background:var(--wa-blue);
+  transform:translate(-50%,-50%);
+  pointer-events:none;
+  box-shadow:0 1px 2px #0003;
+}
+.msgrow.me .voice-knob{background:#029678}
+.voice-foot{display:flex;align-items:center;justify-content:space-between;font-size:11px;color:var(--wa-muted);gap:6px}
+.voice-time-wrap{display:flex;align-items:center;gap:4px}
+.voice-mic{display:inline-flex;align-items:center;color:var(--wa-blue)}
+.msgrow.me .voice-mic{color:var(--wa-teal-dark)}
+.voice-speed{
+  background:#00000012;color:var(--wa-ink);border:0;border-radius:10px;
+  padding:2px 7px;font-size:11px;font-weight:600;cursor:pointer;line-height:1.3;
+}
+.voice-err{font-size:11px;color:var(--errInk);margin-top:2px;direction:rtl}
+
+/* Document Card */
+.doc-card{
+  display:flex;gap:10px;align-items:center;background:#0000000a;border-radius:8px;
+  padding:9px 10px;direction:ltr;text-align:left;min-width:215px;max-width:310px;cursor:pointer;text-decoration:none;color:inherit;
+}
+.doc-badge{
+  width:34px;height:40px;border-radius:6px;background:var(--wa-teal-dark);color:#fff;
+  display:grid;place-items:center;font-size:10px;font-weight:700;flex-shrink:0;text-transform:uppercase;
+}
+.doc-info{min-width:0;flex:1}
+.doc-name{font-size:12.5px;font-weight:500;color:var(--wa-ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.doc-size{font-size:11px;color:var(--wa-muted);margin-top:2px}
+.missing{font-size:12px;color:#a04b36;background:#fff0e9;padding:7px 9px;border-radius:8px}
+
+/* Scroll-to-bottom FAB */
+.scroll-bottom-fab{
+  position:absolute;bottom:16px;left:16px;width:40px;height:40px;border-radius:50%;
+  background:#fff;color:#54656f;border:0;box-shadow:0 2px 8px #0003;
+  display:grid;place-items:center;cursor:pointer;z-index:15;
+}
+
+/* Full-screen Image Lightbox */
+.lightbox{
+  position:fixed;inset:0;z-index:100;background:#000f;color:#fff;
+  display:flex;flex-direction:column;
+}
+.lb-top{
+  display:flex;align-items:center;gap:10px;
+  padding:calc(10px + env(safe-area-inset-top)) 12px 10px;
+  background:linear-gradient(#000b,transparent);z-index:5;
+}
+.lb-info{flex:1;min-width:0}
+.lb-info strong{display:block;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lb-info small{display:block;font-size:11.5px;opacity:.75}
+.lb-stage{
+  flex:1;position:relative;display:flex;align-items:center;justify-content:center;
+  overflow:hidden;touch-action:none;user-select:none;
+}
+.lb-stage img{
+  max-width:100%;max-height:100%;object-fit:contain;
+  transform-origin:center center;transition:transform .12s ease-out;will-change:transform;
+}
+.lb-nav{
+  position:absolute;top:50%;transform:translateY(-50%);width:42px;height:42px;border-radius:50%;
+  border:0;background:#ffffff24;color:#fff;font-size:20px;display:grid;place-items:center;cursor:pointer;z-index:4;
+}
+.lb-nav.prev{right:12px}
+.lb-nav.next{left:12px}
+.lb-bottom{
+  display:flex;justify-content:center;align-items:center;gap:14px;
+  padding:10px 12px calc(14px + env(safe-area-inset-bottom));
+  background:linear-gradient(transparent,#000b);font-size:12.5px;
+}
+.lb-pill{background:#ffffff22;border:0;color:#fff;border-radius:16px;padding:6px 12px;font-size:12px;cursor:pointer}
+
+/* Contact / Identity Modal */
+.modal-backdrop{position:fixed;inset:0;z-index:90;background:#0007;display:grid;place-items:center;padding:16px}
+.modal-card{width:100%;max-width:420px;background:#fff;border-radius:16px;padding:18px;box-shadow:0 12px 36px #0004}
+.modal-card h2{margin:0 0 10px;font-size:17px}
+.field{margin-bottom:12px}
+.field label{display:block;font-size:12.5px;color:var(--wa-muted);margin-bottom:5px}
+.field input,.field select{width:100%;padding:10px 12px;border:1px solid #d1d7db;border-radius:10px;font-size:14px;background:#fff;color:var(--wa-ink)}
+.modal-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
+
+.empty{text-align:center;color:var(--wa-muted);padding:35px 10px}
+footer{text-align:center;color:#78858b;font-size:11px;padding:14px 5px}
 .hidden{display:none!important}
-footer{text-align:center;color:#78858b;font-size:11px;padding:18px 5px}
-.toolbarbtn{padding:8px 11px}
-@media(min-width:700px){main{padding:18px 24px 40px}.bubble{max-width:72%}}
+@media(min-width:700px){
+  .chat-scroller{padding:14px 28px 24px}
+  .bubble{max-width:68%}
+}
 </style>
 </head>
 <body>
-<header>
-  <div class="top">
-    <div class="avatar">♡</div>
-    <div class="headtext">
-      <strong id="chatTitle">محادثتي</strong>
-      <small id="chatSub">عارض محادثات واتساب الخاص</small>
+<div class="app-shell">
+  <header id="appHeader">
+    <div class="top">
+      <button id="headerBackBtn" class="icon-btn hidden" type="button" aria-label="رجوع">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg>
+      </button>
+      <div class="avatar" id="contactAvatar">♡</div>
+      <div class="headtext" id="contactHeaderInfo">
+        <strong id="chatTitle">محادثتي</strong>
+        <small id="chatSub">عارض محادثات واتساب الخاص</small>
+      </div>
+      <button id="toggleSearchBtn" class="icon-btn hidden" type="button" aria-label="بحث في المحادثة">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>
+      </button>
+      <div class="menu-wrap hidden" id="chatMenuWrap">
+        <button id="chatMenuBtn" class="icon-btn" type="button" aria-label="خيارات المحادثة">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg>
+        </button>
+        <div class="menu-pop hidden" id="chatMenuPop">
+          <button class="menu-item" id="menuIdentityBtn" type="button">تعديل الاسم وتحديد «أنا»</button>
+          <button class="menu-item" id="menuReplaceBtn" type="button">فتح / استبدال ملف المحادثة</button>
+          <button class="menu-item danger" id="menuDeleteBtn" type="button">حذف المحادثة المحفوظة</button>
+        </div>
+      </div>
+      <button id="deleteSaved" class="toolbarbtn hidden" type="button">حذف</button>
     </div>
-    <button id="deleteSaved" class="toolbarbtn secondary hidden" type="button">حذف</button>
+  </header>
+
+  <div class="search-bar hidden" id="searchBar">
+    <div class="search-input-wrap">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#667781" stroke-width="2.2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>
+      <input id="searchInput" type="search" placeholder="ابحثي في المحادثة (عربي / إنجليزي)…" autocomplete="off">
+      <span class="search-counter" id="searchCounter"></span>
+    </div>
+    <button class="search-nav-btn" id="searchPrevBtn" type="button" aria-label="النتيجة الأقدم" disabled>▲</button>
+    <button class="search-nav-btn" id="searchNextBtn" type="button" aria-label="النتيجة الأحدث" disabled>▼</button>
+    <button class="search-close-btn" id="searchCloseBtn" type="button">إلغاء</button>
   </div>
-</header>
-<main>
-  <section class="panel" id="welcome">
-    <h1>محادثتك، بشكل يشبه الواتساب</h1>
-    <div class="sub">اختاري ملف ZIP الذي صدّرتيه من واتساب. تتم معالجة الملف على جهازك فقط عبر القراءة المتدفقة (Streaming) دون رفعه إلى أي خادم.</div>
-    <label class="upload">
-      <strong>اختيار ملف محادثة واتساب</strong>
-      <div class="sub">ملف ZIP (بما فيها الأرشيفات الكبيرة وZIP64) أو TXT</div>
-      <input id="fileInput" type="file" accept=".zip,.txt,application/zip,application/x-zip-compressed,text/plain">
-    </label>
-    <div class="progress hidden" id="progress"><i id="progressBar"></i></div>
-    <div class="pdetail hidden" id="progressDetail"></div>
-    <div class="status" id="status"></div>
-    <div class="actions hidden" id="recoveryBar">
-      <button id="retryBtn" type="button" class="hidden">إعادة المحاولة</button>
-      <button id="essentialBtn" type="button" class="secondary hidden">حفظ المحادثة والصوتيات والصور الأساسية</button>
-      <button id="directViewBtn" type="button" class="secondary hidden">عرض المحادثة الآن بدون حفظ كامل</button>
-      <button id="discardStagingBtn" type="button" class="danger hidden">تجاهل الاستيراد المؤقت</button>
-      <button id="backToChatBtn" type="button" class="secondary hidden">العودة للمحادثة المحفوظة</button>
-    </div>
-    <div class="storage-info hidden" id="storageInfo"></div>
-    <div class="note">خصوصيتك محفوظة: لا توجد أي خوادم أو تحليلات خارجية. يبقى الأرشيف والرسائل والوسائط على جهازك فقط. احتفظي دائماً بنسخة ZIP الأصلية في تطبيق «الملفات».</div>
-  </section>
+
+  <div id="welcomeWrap">
+    <section class="panel" id="welcome">
+      <h1>محادثتك، بشكل يشبه الواتساب</h1>
+      <div class="sub">اختاري ملف ZIP الذي صدّرتيه من واتساب. تتم قراءة الملف ومعالجته محلياً على جهازك فقط عبر القراءة المتدفقة (Streaming) دون رفعه إلى أي خادم.</div>
+      <label class="upload">
+        <strong>اختيار ملف محادثة واتساب</strong>
+        <div class="sub">ملف ZIP (بما فيها الأرشيفات الكبيرة وZIP64) أو TXT</div>
+        <input id="fileInput" type="file" accept=".zip,.txt,application/zip,application/x-zip-compressed,text/plain">
+      </label>
+      <div class="progress hidden" id="progress"><i id="progressBar"></i></div>
+      <div class="pdetail hidden" id="progressDetail"></div>
+      <div class="status" id="status"></div>
+      <div class="actions hidden" id="recoveryBar">
+        <button id="retryBtn" type="button" class="btn hidden">إعادة المحاولة</button>
+        <button id="essentialBtn" type="button" class="btn secondary hidden">حفظ المحادثة والصوتيات والصور الأساسية</button>
+        <button id="directViewBtn" type="button" class="btn secondary hidden">عرض المحادثة الآن بدون حفظ كامل</button>
+        <button id="discardStagingBtn" type="button" class="btn danger hidden">تجاهل الاستيراد المؤقت</button>
+        <button id="backToChatBtn" type="button" class="btn secondary hidden">العودة للمحادثة المحفوظة</button>
+      </div>
+      <div class="storage-info hidden" id="storageInfo"></div>
+      <div class="note">خصوصيتك محفوظة: لا توجد أي خوادم أو تحليلات خارجية. يبقى الأرشيف والرسائل والوسائط على جهازك فقط.</div>
+    </section>
+    <footer>محادثتي — تعمل دون إنترنت بعد تثبيتها وحفظ المحادثة.</footer>
+  </div>
 
   <section id="chatArea" class="hidden">
-    <div class="tools">
-      <input id="search" type="search" placeholder="ابحثي في الرسائل…">
-      <div class="me-wrap hidden" id="meSelectWrap">
-        <label for="meSelect">أنا:</label>
-        <select id="meSelect"></select>
-      </div>
-      <span class="badge hidden" id="modeBadge"></span>
-      <button id="changeFile" class="secondary" type="button">استبدال</button>
+    <div class="chat-scroller" id="chatScroller">
+      <div class="messages-list" id="messages"></div>
     </div>
-    <div class="sub" id="resultInfo"></div>
-    <div id="messages"></div>
-    <div class="center"><button id="older" class="secondary hidden" type="button">تحميل رسائل أقدم</button></div>
+    <button id="scrollBottomBtn" class="scroll-bottom-fab hidden" type="button" aria-label="النزول لآخر رسالة">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
+    </button>
   </section>
+</div>
 
-  <footer>محادثتي — تعمل دون إنترنت بعد تثبيتها وحفظ المحادثة. لا تُرسل أي بيانات خارج الجهاز.</footer>
-</main>
+<!-- Full-screen Lightbox Viewer -->
+<div class="lightbox hidden" id="lightbox" role="dialog" aria-modal="true">
+  <div class="lb-top">
+    <button class="icon-btn" id="lbCloseBtn" type="button" aria-label="إغلاق">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M18 6L6 18M6 6l12 12"/></svg>
+    </button>
+    <div class="lb-info">
+      <strong id="lbSender"></strong>
+      <small id="lbDate"></small>
+    </div>
+    <button class="icon-btn" id="lbDownloadBtn" type="button" aria-label="حفظ الصورة">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>
+    </button>
+  </div>
+  <div class="lb-stage" id="lbStage">
+    <button class="lb-nav prev" id="lbPrevBtn" type="button" aria-label="الصورة السابقة">›</button>
+    <img id="lbImg" alt="صورة">
+    <button class="lb-nav next" id="lbNextBtn" type="button" aria-label="الصورة التالية">‹</button>
+  </div>
+  <div class="lb-bottom">
+    <button class="lb-pill" id="lbZoomOutBtn" type="button">−</button>
+    <span id="lbCounter">1 / 1</span>
+    <button class="lb-pill" id="lbZoomInBtn" type="button">+</button>
+    <button class="lb-pill" id="lbZoomResetBtn" type="button">100%</button>
+  </div>
+</div>
+
+<!-- Contact Name & Identity Modal -->
+<div class="modal-backdrop hidden" id="identityModal" role="dialog" aria-modal="true">
+  <div class="modal-card">
+    <h2>هوية المرسل واسم جهة الاتصال</h2>
+    <div class="field">
+      <label for="meSelect">أنا (تظهر رسائلي باللون الأخضر على اليمين):</label>
+      <select id="meSelect"></select>
+    </div>
+    <div class="field">
+      <label for="contactNameInput">اسم الشخص الآخر في الترويسة:</label>
+      <input id="contactNameInput" type="text" placeholder="اكتبي اسم جهة الاتصال…">
+    </div>
+    <div class="note">تُحفظ هذه الإعدادات محلياً على جهازك وتبقى محفوظة عند إعادة فتح التطبيق.</div>
+    <div class="modal-actions">
+      <button class="btn secondary" id="closeIdentityBtn" type="button">إلغاء</button>
+      <button class="btn" id="saveIdentityBtn" type="button">حفظ</button>
+    </div>
+  </div>
+</div>
+
 <script src="./app.js"></script>
 </body>
 </html>
