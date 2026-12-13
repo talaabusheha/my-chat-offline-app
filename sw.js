@@ -1,4 +1,4 @@
-const CACHE = "my-chat-app-v5";
+const CACHE = "my-chat-app-v6";
 const ASSETS = [
   "./",
   "./index.html",

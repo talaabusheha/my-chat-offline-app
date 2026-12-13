@@ -32,7 +32,30 @@
   const searchPrevBtn = $("searchPrevBtn");
   const searchNextBtn = $("searchNextBtn");
   const searchCloseBtn = $("searchCloseBtn");
+  const datePickerBtn = $("datePickerBtn");
+  const dateFilterBar = $("dateFilterBar");
+  const dateChipText = $("dateChipText");
+  const clearDateBtn = $("clearDateBtn");
+  const prevDayBtn = $("prevDayBtn");
+  const nextDayBtn = $("nextDayBtn");
+  const jumpTodayBtn = $("jumpTodayBtn");
+  const openCalChipBtn = $("openCalChipBtn");
+  const dateEmptyNotice = $("dateEmptyNotice");
+  const dateEmptyText = $("dateEmptyText");
+  const nearestPrevBtn = $("nearestPrevBtn");
+  const nearestNextBtn = $("nearestNextBtn");
   const scrollBottomBtn = $("scrollBottomBtn");
+
+  const datePickerModal = $("datePickerModal");
+  const dpTodayBtn = $("dpTodayBtn");
+  const dpPrevMonthBtn = $("dpPrevMonthBtn");
+  const dpNextMonthBtn = $("dpNextMonthBtn");
+  const dpMonthSelect = $("dpMonthSelect");
+  const dpYearSelect = $("dpYearSelect");
+  const dpGrid = $("dpGrid");
+  const dpSelectedSummary = $("dpSelectedSummary");
+  const dpCancelBtn = $("dpCancelBtn");
+  const dpConfirmBtn = $("dpConfirmBtn");
 
   const progress = $("progress");
   const progressBar = $("progressBar");
@@ -129,12 +152,14 @@
   let allMessages = [];
   let sendersList = [];
 
-  // Conversation Media & Link Indexes
+  // Conversation Media, Link & Date Indexes
   let allImagesList = [];
   let allMediaGalleryList = []; // photos & videos (newest first)
   let allLinksList = [];
   let allDocsList = [];
   let allAudioList = [];
+  let dateIndexMap = new Map(); // YYYY-MM-DD -> { firstIdx, lastIdx, count, indices }
+  let sortedDateKeys = [];
   let blocks = [];
 
   let contactName = "";
@@ -172,12 +197,19 @@
   let sharedAudioCtx = null;
   let opusDecoderLoader = null;
 
-  // Search state
+  // Search & Search-by-Date state
   let searchQuery = "";
   let searchMatches = [];
   let searchCursor = -1;
   let activeSearchMsgIndex = -1;
   let savedScrollBeforeSearch = 0;
+  let selectedDateKey = "";
+  let highlightedDateKey = "";
+  let dateHighlightTimer = null;
+  let dpViewYear = new Date().getFullYear();
+  let dpViewMonth = new Date().getMonth() + 1; // 1..12
+  let dpPendingKey = "";
+  let savedScrollBeforeDatePicker = 0;
 
   // Lightbox state
   let lbIndex = -1;
@@ -946,22 +978,28 @@
 
   function parseDate(dateStr, timeStr, dateOrder) {
     const cleanDate = toAsciiDigits(stripBidi(dateStr)).trim();
-    const m = cleanDate.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2,4})$/);
-    if (!m) return null;
-    let a = +m[1];
-    let b = +m[2];
-    let y = +m[3];
-    if (y < 100) y += y < 70 ? 2000 : 1900;
-
-    let day, month;
-    if (dateOrder === "MDY") {
-      month = a;
-      day = b;
-      if (month > 12 && day <= 12) { day = a; month = b; }
+    let day, month, y;
+    const iso = cleanDate.match(/^(\d{4})[\/.-](\d{1,2})[\/.-](\d{1,2})$/);
+    if (iso) {
+      y = +iso[1];
+      month = +iso[2];
+      day = +iso[3];
     } else {
-      day = a;
-      month = b;
-      if (month > 12 && day <= 12) { month = a; day = b; }
+      const m = cleanDate.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2,4})$/);
+      if (!m) return null;
+      const a = +m[1];
+      const b = +m[2];
+      y = +m[3];
+      if (y < 100) y += y < 70 ? 2000 : 1900;
+      if (dateOrder === "MDY") {
+        month = a;
+        day = b;
+        if (month > 12 && day <= 12) { day = a; month = b; }
+      } else {
+        day = a;
+        month = b;
+        if (month > 12 && day <= 12) { month = a; day = b; }
+      }
     }
 
     const cleanTime = toAsciiDigits(stripBidi(timeStr)).trim();
@@ -1037,8 +1075,9 @@
     const out = [];
     let cur = null;
 
-    const iosLineRe = /^\[(\d{1,2}[\/.-]\d{1,2}[\/.-]\d{2,4})[,،]?\s+(\d{1,2}:\d{2}(?::\d{2})?\s*(?:[AP]M|ص|م)?)\]\s+(.*)$/i;
-    const andLineRe = /^(\d{1,2}[\/.-]\d{1,2}[\/.-]\d{2,4})[,،]?\s+(\d{1,2}:\d{2}(?::\d{2})?\s*(?:[AP]M|ص|م)?)\s+[-–]\s+(.*)$/i;
+    const DATE_TOKEN = "(?:\\d{4}[\\/.-]\\d{1,2}[\\/.-]\\d{1,2}|\\d{1,2}[\\/.-]\\d{1,2}[\\/.-]\\d{2,4})";
+    const iosLineRe = new RegExp(`^\\[(${DATE_TOKEN})[,،]?\\s+(\\d{1,2}:\\d{2}(?::\\d{2})?\\s*(?:[AP]M|ص|م)?)\\]\\s+(.*)$`, "i");
+    const andLineRe = new RegExp(`^(${DATE_TOKEN})[,،]?\\s+(\\d{1,2}:\\d{2}(?::\\d{2})?\\s*(?:[AP]M|ص|م)?)\\s+[-–]\\s+(.*)$`, "i");
 
     for (const rawLine of rawLines) {
       const cleanStart = toAsciiDigits(stripBidi(rawLine)).trimStart();
@@ -1844,7 +1883,9 @@
       const m = allMessages[i];
       const dayChanged = m.dayKey !== prevDay;
       if (dayChanged) {
-        frag.appendChild(makeEl("div", "day", m.dayKey));
+        const dayEl = makeEl("div", "day" + (m.dayKey === highlightedDateKey ? " date-highlight" : ""), m.dayKey);
+        dayEl.dataset.dayKey = m.dayKey;
+        frag.appendChild(dayEl);
         prevDay = m.dayKey;
       }
 
@@ -2057,6 +2098,7 @@
     const showMainHeader = target === "welcome" || target === "chat";
     appHeader.classList.toggle("hidden", !showMainHeader);
     searchBar.classList.toggle("hidden", target !== "chat" || !searchBar.dataset.open);
+    dateFilterBar.classList.toggle("hidden", target !== "chat" || !selectedDateKey);
     welcomeWrap.classList.toggle("hidden", target !== "welcome");
     chatArea.classList.toggle("hidden", target !== "chat");
     contactInfoView.classList.toggle("hidden", target !== "contactInfo");
@@ -2420,7 +2462,267 @@
     starredList.appendChild(frag);
   }
 
-  // ---- WhatsApp In-Chat Search ----
+  // ---- WhatsApp In-Chat Search & Search by Date ----
+  const AR_MONTHS = ["يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو", "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"];
+
+  function localTodayKey() {
+    const d = new Date();
+    return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+  }
+
+  function parseDayKeyParts(dayKey) {
+    const m = (dayKey || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!m) return null;
+    return { y: +m[1], m: +m[2], d: +m[3] };
+  }
+
+  function shiftDayKey(dayKey, deltaDays) {
+    const p = parseDayKeyParts(dayKey);
+    if (!p) return localTodayKey();
+    const dt = new Date(p.y, p.m - 1, p.d + deltaDays);
+    return dt.getFullYear() + "-" + String(dt.getMonth() + 1).padStart(2, "0") + "-" + String(dt.getDate()).padStart(2, "0");
+  }
+
+  function formatDisplayDate(dayKey) {
+    const p = parseDayKeyParts(dayKey);
+    if (!p) return dayKey;
+    return `${String(p.d).padStart(2, "0")}/${String(p.m).padStart(2, "0")}/${p.y}`;
+  }
+
+  function formatLongArabicDate(dayKey) {
+    const p = parseDayKeyParts(dayKey);
+    if (!p) return dayKey;
+    try {
+      const dt = new Date(p.y, p.m - 1, p.d);
+      return new Intl.DateTimeFormat("ar", { weekday: "long", year: "numeric", month: "long", day: "numeric" }).format(dt);
+    } catch (_) {
+      return formatDisplayDate(dayKey);
+    }
+  }
+
+  function findNearestDates(dayKey) {
+    if (!sortedDateKeys.length) return { prev: null, next: null };
+    let lo = 0;
+    let hi = sortedDateKeys.length - 1;
+    let prev = null;
+    let next = null;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      const k = sortedDateKeys[mid];
+      if (k === dayKey) {
+        prev = mid > 0 ? sortedDateKeys[mid - 1] : null;
+        next = mid < sortedDateKeys.length - 1 ? sortedDateKeys[mid + 1] : null;
+        return { prev, next };
+      }
+      if (k < dayKey) {
+        prev = k;
+        lo = mid + 1;
+      } else {
+        next = k;
+        hi = mid - 1;
+      }
+    }
+    return { prev, next };
+  }
+
+  function scrollToDateSeparator(dayKey, firstIdx) {
+    if (firstIdx < 0 || firstIdx >= allMessages.length) return;
+    if (dateHighlightTimer) {
+      clearTimeout(dateHighlightTimer);
+      dateHighlightTimer = null;
+    }
+    highlightedDateKey = dayKey;
+
+    const bIdx = Math.floor(firstIdx / BLOCK_SIZE);
+    for (let i = Math.max(0, bIdx - 1); i <= Math.min(blocks.length - 1, bIdx + 1); i++) {
+      if (!blocks[i].rendered) renderBlockContent(blocks[i]);
+    }
+    messagesEl.querySelectorAll(".day.date-highlight").forEach((el) => el.classList.remove("date-highlight"));
+
+    const dayEl = messagesEl.querySelector(`.day[data-day-key="${dayKey}"]`);
+    const targetEl = dayEl || messagesEl.querySelector(`.msgrow[data-msg-idx="${firstIdx}"]`);
+    if (targetEl) {
+      targetEl.scrollIntoView({ block: "start", behavior: "auto" });
+      scheduleVirtualUpdate();
+      if (dayEl) {
+        dayEl.classList.add("date-highlight");
+      } else {
+        targetEl.classList.add("jump-highlight");
+        setTimeout(() => targetEl.classList.remove("jump-highlight"), 2500);
+      }
+    }
+    dateHighlightTimer = setTimeout(() => {
+      highlightedDateKey = "";
+      messagesEl.querySelectorAll(".day.date-highlight").forEach((el) => el.classList.remove("date-highlight"));
+    }, 3000);
+  }
+
+  function updateDateFilterBarUi() {
+    if (!selectedDateKey) {
+      dateFilterBar.classList.add("hidden");
+      datePickerBtn.classList.remove("cal-active");
+      return;
+    }
+    datePickerBtn.classList.add("cal-active");
+    dateFilterBar.classList.remove("hidden");
+
+    const info = dateIndexMap.get(selectedDateKey);
+    const disp = formatDisplayDate(selectedDateKey);
+    if (info) {
+      dateChipText.textContent = `${disp} • ${info.count} رسالة`;
+      dateEmptyNotice.classList.add("hidden");
+    } else {
+      dateChipText.textContent = `${disp} • 0 رسائل`;
+      dateEmptyText.textContent = `لا توجد رسائل في هذا اليوم (${disp}).`;
+      const near = findNearestDates(selectedDateKey);
+      if (near.prev) {
+        nearestPrevBtn.textContent = `أقرب يوم سابق (${formatDisplayDate(near.prev)})`;
+        nearestPrevBtn.dataset.dayKey = near.prev;
+        nearestPrevBtn.classList.remove("hidden");
+      } else {
+        nearestPrevBtn.classList.add("hidden");
+      }
+      if (near.next) {
+        nearestNextBtn.textContent = `أقرب يوم تالٍ (${formatDisplayDate(near.next)})`;
+        nearestNextBtn.dataset.dayKey = near.next;
+        nearestNextBtn.classList.remove("hidden");
+      } else {
+        nearestNextBtn.classList.add("hidden");
+      }
+      dateEmptyNotice.classList.remove("hidden");
+    }
+  }
+
+  function selectAndJumpToDate(dayKey) {
+    if (!dayKey) return;
+    selectedDateKey = dayKey;
+    searchBar.dataset.open = "1";
+    searchBar.classList.remove("hidden");
+    updateDateFilterBarUi();
+
+    const info = dateIndexMap.get(dayKey);
+    if (searchQuery) {
+      runSearch(searchQuery);
+      return;
+    }
+    if (info) {
+      scrollToDateSeparator(dayKey, info.firstIdx);
+    }
+  }
+
+  function clearDateFilter() {
+    selectedDateKey = "";
+    highlightedDateKey = "";
+    dateFilterBar.classList.add("hidden");
+    dateEmptyNotice.classList.add("hidden");
+    datePickerBtn.classList.remove("cal-active");
+    messagesEl.querySelectorAll(".day.date-highlight").forEach((el) => el.classList.remove("date-highlight"));
+    if (searchQuery) {
+      runSearch(searchQuery);
+    }
+  }
+
+  function populateCalendarControls() {
+    if (!dpMonthSelect.options.length) {
+      for (let m = 1; m <= 12; m++) {
+        const opt = document.createElement("option");
+        opt.value = String(m);
+        opt.textContent = `${AR_MONTHS[m - 1]} (${m})`;
+        dpMonthSelect.appendChild(opt);
+      }
+    }
+    const yearsSet = new Set([new Date().getFullYear(), dpViewYear]);
+    if (sortedDateKeys.length) {
+      const minY = +sortedDateKeys[0].slice(0, 4);
+      const maxY = +sortedDateKeys[sortedDateKeys.length - 1].slice(0, 4);
+      for (let y = minY; y <= maxY; y++) yearsSet.add(y);
+    }
+    const years = Array.from(yearsSet).sort((a, b) => a - b);
+    dpYearSelect.innerHTML = "";
+    for (const y of years) {
+      const opt = document.createElement("option");
+      opt.value = String(y);
+      opt.textContent = String(y);
+      dpYearSelect.appendChild(opt);
+    }
+  }
+
+  function updateCalendarSummary() {
+    const info = dateIndexMap.get(dpPendingKey);
+    const label = formatLongArabicDate(dpPendingKey);
+    dpSelectedSummary.textContent = info
+      ? `${label} (${formatDisplayDate(dpPendingKey)}) • ${info.count} رسالة`
+      : `${label} (${formatDisplayDate(dpPendingKey)}) • لا توجد رسائل`;
+  }
+
+  function renderCalendarGrid() {
+    dpMonthSelect.value = String(dpViewMonth);
+    dpYearSelect.value = String(dpViewYear);
+    dpGrid.innerHTML = "";
+
+    const firstDayDow = new Date(dpViewYear, dpViewMonth - 1, 1).getDay(); // 0=Sun..6=Sat
+    const daysInMonth = new Date(dpViewYear, dpViewMonth, 0).getDate();
+    const todayKey = localTodayKey();
+    const frag = document.createDocumentFragment();
+
+    for (let i = 0; i < firstDayDow; i++) {
+      const blank = makeEl("button", "dp-day is-empty");
+      blank.type = "button";
+      blank.disabled = true;
+      frag.appendChild(blank);
+    }
+
+    for (let d = 1; d <= daysInMonth; d++) {
+      const key =
+        dpViewYear +
+        "-" +
+        String(dpViewMonth).padStart(2, "0") +
+        "-" +
+        String(d).padStart(2, "0");
+      const hasMsg = dateIndexMap.has(key);
+      const cls =
+        "dp-day" +
+        (hasMsg ? " has-msg" : " no-msg") +
+        (key === todayKey ? " is-today" : "") +
+        (key === dpPendingKey ? " is-selected" : "");
+      const btn = makeEl("button", cls);
+      btn.type = "button";
+      btn.dataset.dayKey = key;
+      btn.appendChild(document.createTextNode(String(d)));
+      if (hasMsg) btn.appendChild(makeEl("span", "dp-dot"));
+      btn.addEventListener("click", () => {
+        dpPendingKey = key;
+        renderCalendarGrid();
+        updateCalendarSummary();
+      });
+      frag.appendChild(btn);
+    }
+
+    dpGrid.appendChild(frag);
+    updateCalendarSummary();
+  }
+
+  function openDatePicker() {
+    savedScrollBeforeDatePicker = chatScroller.scrollTop;
+    const baseKey =
+      selectedDateKey ||
+      (allMessages.length ? allMessages[allMessages.length - 1].dayKey : localTodayKey());
+    const p = parseDayKeyParts(baseKey) || parseDayKeyParts(localTodayKey());
+    dpPendingKey = baseKey;
+    dpViewYear = p.y;
+    dpViewMonth = p.m;
+    populateCalendarControls();
+    renderCalendarGrid();
+    datePickerModal.classList.remove("hidden");
+  }
+
+  function closeDatePicker(restoreScroll = true) {
+    datePickerModal.classList.add("hidden");
+    if (restoreScroll) {
+      chatScroller.scrollTop = savedScrollBeforeDatePicker;
+    }
+  }
+
   function runSearch(query) {
     searchQuery = (query || "").trim();
     searchMatches = [];
@@ -2436,12 +2738,21 @@
     }
 
     const normQ = normSearchText(searchQuery);
-    for (let i = 0; i < allMessages.length; i++) {
-      if (allMessages[i].searchNorm.includes(normQ)) searchMatches.push(i);
+    if (selectedDateKey) {
+      const info = dateIndexMap.get(selectedDateKey);
+      if (info) {
+        for (const idx of info.indices) {
+          if (allMessages[idx].searchNorm.includes(normQ)) searchMatches.push(idx);
+        }
+      }
+    } else {
+      for (let i = 0; i < allMessages.length; i++) {
+        if (allMessages[i].searchNorm.includes(normQ)) searchMatches.push(i);
+      }
     }
 
     if (!searchMatches.length) {
-      searchCounter.textContent = "0 نتائج";
+      searchCounter.textContent = selectedDateKey ? "0 نتائج في هذا اليوم" : "0 نتائج";
       searchPrevBtn.disabled = true;
       searchNextBtn.disabled = true;
       rerenderRenderedBlocksOnly();
@@ -2467,12 +2778,14 @@
     savedScrollBeforeSearch = chatScroller.scrollTop;
     searchBar.dataset.open = "1";
     searchBar.classList.remove("hidden");
+    if (selectedDateKey) updateDateFilterBarUi();
     searchInput.focus();
     chatScroller.scrollTop = savedScrollBeforeSearch;
   }
 
   function closeSearchBar() {
     const hadQuery = !!searchQuery;
+    const hadDate = !!selectedDateKey;
     delete searchBar.dataset.open;
     searchBar.classList.add("hidden");
     searchInput.value = "";
@@ -2483,7 +2796,8 @@
     searchCounter.textContent = "";
     searchPrevBtn.disabled = true;
     searchNextBtn.disabled = true;
-    if (hadQuery) rerenderRenderedBlocksOnly();
+    clearDateFilter();
+    if (hadQuery || hadDate) rerenderRenderedBlocksOnly();
     chatScroller.scrollTop = savedScrollBeforeSearch;
   }
 
@@ -2638,12 +2952,24 @@
     allLinksList = [];
     allDocsList = [];
     allAudioList = [];
+    dateIndexMap = new Map();
+    sortedDateKeys = [];
 
     const imgExts = new Set(["jpg", "jpeg", "png", "webp", "gif", "heic"]);
     const vidExts = new Set(["mp4", "mov", "m4v"]);
     const audExts = new Set(["opus", "ogg", "mp3", "m4a", "aac", "wav", "amr", "3gp"]);
 
     for (const msg of messages) {
+      if (msg.dayKey && /^\d{4}-\d{2}-\d{2}$/.test(msg.dayKey)) {
+        let info = dateIndexMap.get(msg.dayKey);
+        if (!info) {
+          info = { firstIdx: msg.index, lastIdx: msg.index, count: 0, indices: [] };
+          dateIndexMap.set(msg.dayKey, info);
+        }
+        info.lastIdx = msg.index;
+        info.count++;
+        info.indices.push(msg.index);
+      }
       for (const att of msg.atts || []) {
         const entry = findEntry(att);
         if (!entry) continue;
@@ -2685,6 +3011,7 @@
     allLinksList.reverse();
     allDocsList.reverse();
     allAudioList.reverse();
+    sortedDateKeys = Array.from(dateIndexMap.keys()).sort();
   }
 
   async function indexAndParseZip(file, fileName) {
@@ -3205,6 +3532,10 @@
       allLinksList = [];
       allDocsList = [];
       allAudioList = [];
+      dateIndexMap = new Map();
+      sortedDateKeys = [];
+      selectedDateKey = "";
+      highlightedDateKey = "";
       blocks = [];
       zipFile = null;
       entries = [];
@@ -3425,6 +3756,63 @@
   });
   searchPrevBtn.addEventListener("click", () => { if (searchCursor > 0) goToSearchResult(searchCursor - 1); });
   searchNextBtn.addEventListener("click", () => { if (searchCursor < searchMatches.length - 1) goToSearchResult(searchCursor + 1); });
+
+  // Search by Date & Calendar Picker events
+  datePickerBtn.addEventListener("click", openDatePicker);
+  openCalChipBtn.addEventListener("click", openDatePicker);
+  clearDateBtn.addEventListener("click", clearDateFilter);
+  prevDayBtn.addEventListener("click", () => {
+    if (selectedDateKey) selectAndJumpToDate(shiftDayKey(selectedDateKey, -1));
+  });
+  nextDayBtn.addEventListener("click", () => {
+    if (selectedDateKey) selectAndJumpToDate(shiftDayKey(selectedDateKey, 1));
+  });
+  jumpTodayBtn.addEventListener("click", () => selectAndJumpToDate(localTodayKey()));
+  nearestPrevBtn.addEventListener("click", () => {
+    if (nearestPrevBtn.dataset.dayKey) selectAndJumpToDate(nearestPrevBtn.dataset.dayKey);
+  });
+  nearestNextBtn.addEventListener("click", () => {
+    if (nearestNextBtn.dataset.dayKey) selectAndJumpToDate(nearestNextBtn.dataset.dayKey);
+  });
+
+  dpPrevMonthBtn.addEventListener("click", () => {
+    dpViewMonth--;
+    if (dpViewMonth < 1) { dpViewMonth = 12; dpViewYear--; }
+    populateCalendarControls();
+    renderCalendarGrid();
+  });
+  dpNextMonthBtn.addEventListener("click", () => {
+    dpViewMonth++;
+    if (dpViewMonth > 12) { dpViewMonth = 1; dpViewYear++; }
+    populateCalendarControls();
+    renderCalendarGrid();
+  });
+  dpMonthSelect.addEventListener("change", () => {
+    dpViewMonth = +dpMonthSelect.value;
+    renderCalendarGrid();
+  });
+  dpYearSelect.addEventListener("change", () => {
+    dpViewYear = +dpYearSelect.value;
+    renderCalendarGrid();
+  });
+  dpTodayBtn.addEventListener("click", () => {
+    const tk = localTodayKey();
+    const p = parseDayKeyParts(tk);
+    dpPendingKey = tk;
+    dpViewYear = p.y;
+    dpViewMonth = p.m;
+    populateCalendarControls();
+    renderCalendarGrid();
+  });
+  dpCancelBtn.addEventListener("click", () => closeDatePicker(true));
+  datePickerModal.addEventListener("click", (e) => {
+    if (e.target === datePickerModal) closeDatePicker(true);
+  });
+  dpConfirmBtn.addEventListener("click", () => {
+    const chosen = dpPendingKey;
+    closeDatePicker(false);
+    selectAndJumpToDate(chosen);
+  });
 
   // Virtualized scrolling & jump-to-bottom
   chatScroller.addEventListener("scroll", scheduleVirtualUpdate, { passive: true });
