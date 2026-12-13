@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#075e54">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="محادثتي">
+<link rel="manifest" href="./manifest.json">
+<link rel="apple-touch-icon" href="./icons/icon-192.png">
+<title>محادثتي</title>
+<style>
+:root{--green:#075e54;--green2:#128c7e;--sent:#d9fdd3;--received:#fff;--wall:#efeae2;--ink:#17212b;--muted:#667781}
+*{box-sizing:border-box}body{margin:0;background:var(--wall);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Tahoma,Arial,sans-serif}
+header{position:sticky;top:0;z-index:5;background:var(--green);color:white;padding:calc(10px + env(safe-area-inset-top)) 14px 10px;box-shadow:0 2px 6px #0002}
+.top{display:flex;align-items:center;gap:11px}.avatar{width:42px;height:42px;border-radius:50%;background:#d8f3ec;color:var(--green);display:grid;place-items:center;font-size:22px;font-weight:700;flex-shrink:0}
+.headtext{min-width:0;flex:1}.headtext strong{display:block;font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.headtext small{display:block;opacity:.82;font-size:12px;margin-top:3px}
+main{max-width:900px;margin:auto;min-height:calc(100dvh - 64px);padding:12px 9px 30px;background-color:var(--wall);background-image:radial-gradient(#b7aa9830 1px,transparent 1px);background-size:18px 18px}
+.panel{background:#fff;border-radius:16px;padding:16px;margin:8px 0 14px;box-shadow:0 1px 2px #0001}h1{font-size:19px;margin:0 0 8px}.sub{font-size:13px;color:var(--muted);line-height:1.7}
+.upload{display:block;margin-top:13px;border:2px dashed #9dbdb4;border-radius:13px;padding:16px;text-align:center;background:#f7fffc}.upload input{display:block;width:100%;margin-top:12px;font-size:14px}
+.note{font-size:12px;color:#52636b;line-height:1.7;margin-top:10px}.status{margin-top:10px;font-size:13px;color:var(--green);min-height:20px;white-space:pre-wrap}
+.progress{height:7px;background:#e5eeeb;border-radius:9px;overflow:hidden;margin-top:8px}.progress>i{display:block;height:100%;width:0;background:var(--green2);transition:width .15s}
+.tools{display:flex;gap:8px;align-items:center;margin:10px 0;flex-wrap:wrap}.tools input{flex:1;min-width:140px;border:0;border-radius:22px;padding:11px 14px;font-size:14px;background:white;outline:none}
+button{border:0;border-radius:22px;background:var(--green2);color:white;padding:10px 14px;font-size:13px;cursor:pointer}button:disabled{opacity:.55}button.secondary{background:#e2f1ed;color:var(--green)}
+.day{text-align:center;margin:16px auto 10px;background:#fff8df;color:#59636a;border-radius:8px;padding:5px 11px;width:max-content;max-width:90%;font-size:11px;box-shadow:0 1px 1px #0001}
+.msgrow{display:flex;margin:4px 0;align-items:flex-end}.msgrow.me{justify-content:flex-start}.msgrow.them{justify-content:flex-end}
+.bubble{max-width:min(84%,650px);padding:7px 9px 5px;border-radius:9px;box-shadow:0 1px 1px #0002;overflow-wrap:anywhere}.me .bubble{background:var(--sent);border-top-right-radius:3px}.them .bubble{background:var(--received);border-top-left-radius:3px}
+.sender{font-size:11px;font-weight:700;color:#087e70;margin-bottom:4px}.body{font-size:14px;line-height:1.55;white-space:pre-wrap;unicode-bidi:plaintext}
+.meta{display:flex;justify-content:flex-end;gap:5px;align-items:center;color:#718087;font-size:10px;margin-top:3px}.ticks{color:#53a6cf;font-size:12px}
+.attachment{margin-top:6px;min-width:min(210px,65vw)}.attachment img{display:block;max-width:min(100%,320px);max-height:340px;border-radius:8px;object-fit:contain;background:#e9efed}.attachment video{width:min(100%,340px);border-radius:8px}
+.filecard{display:flex;gap:9px;align-items:center;background:#f1f5f4;border-radius:9px;padding:10px;direction:ltr;text-align:left;min-width:210px}.fileicon{font-size:24px}.filename{font-size:12px;overflow-wrap:anywhere;color:#33434a;flex:1}
+audio{width:100%;height:40px}.audio-wrap{min-width:min(260px,70vw)}.missing{font-size:12px;color:#a04b36;background:#fff0e9;padding:8px;border-radius:8px}
+.center{text-align:center;margin:12px}.empty{text-align:center;color:var(--muted);padding:35px 10px}.hidden{display:none!important}
+footer{text-align:center;color:#78858b;font-size:11px;padding:18px 5px}.toolbarbtn{padding:8px 11px}
+@media(min-width:700px){main{padding:18px 24px 40px}.bubble{max-width:72%}}
+</style>
+</head>
+<body>
+<header><div class="top"><div class="avatar">♡</div><div class="headtext"><strong id="chatTitle">محادثتي</strong><small id="chatSub">عارض محادثات واتساب الخاص</small></div><button id="deleteSaved" class="toolbarbtn secondary hidden">حذف</button></div></header>
+<main>
+<section class="panel" id="welcome">
+<h1>محادثتك، بشكل يشبه الواتساب</h1>
+<div class="sub">اختاري ملف ZIP الذي صدّرتيه من واتساب. سيُحفظ الأرشيف داخل مساحة التطبيق على هذا الجهاز حتى تفتحي المحادثة لاحقاً بدون إنترنت.</div>
+<label class="upload"><strong>اختيار ملف محادثة واتساب</strong><div class="sub">ملف ZIP أو TXT</div><input id="fileInput" type="file" accept=".zip,.txt,application/zip,text/plain"></label>
+<div class="progress hidden" id="progress"><i id="progressBar"></i></div><div class="status" id="status"></div>
+<div class="note">الملف لا يُرسل إلى أي خادم. تتم قراءته وحفظه محلياً على جهازك. احتفظي بنسخة احتياطية من ZIP في تطبيق «الملفات» أيضاً.</div>
+</section>
+<section id="chatArea" class="hidden">
+<div class="tools"><input id="search" type="search" placeholder="ابحثي في الرسائل…"><button id="changeFile" class="secondary">استبدال</button></div>
+<div class="sub" id="resultInfo"></div><div id="messages"></div><div class="center"><button id="older" class="secondary hidden">تحميل رسائل أقدم</button></div>
+</section>
+<footer>محادثتي — تعمل دون إنترنت بعد تثبيتها وتحميل المحادثة. لا تستورد المحادثة إلى تطبيق واتساب الأصلي.</footer>
+</main>
+<script src="./app.js"></script>
+</body></html>
