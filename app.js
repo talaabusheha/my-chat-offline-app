@@ -1722,12 +1722,14 @@
         revealImage(cacheMediaUrl(entryKey, blob));
       };
 
-      box.addEventListener("click", () => {
-        const imgIdx = allImagesList.findIndex(
-          (x) => x.msgIndex === msg.index && normKey(x.entry.name) === entryKey
-        );
-        openLightbox(imgIdx >= 0 ? imgIdx : 0);
-      });
+      if (!isSticker) {
+        box.addEventListener("click", () => {
+          const imgIdx = allImagesList.findIndex(
+            (x) => x.msgIndex === msg.index && normKey(x.entry.name) === entryKey
+          );
+          openLightbox(imgIdx >= 0 ? imgIdx : 0);
+        });
+      }
 
       wrap.appendChild(box);
       observeLazy(box);
@@ -2159,7 +2161,7 @@
       const frag = document.createDocumentFragment();
       for (let i = cursor; i < end; i++) {
         const item = allMediaGalleryList[i];
-        const tile = makeEl("div", "gal-tile" + (item.isSticker ? " is-sticker" : ""));
+        const tile = makeEl("div", "gal-tile");
         const entryKey = normKey(item.entry.name);
 
         if (item.kind === "video") {
@@ -2178,10 +2180,9 @@
           tile.addEventListener("click", () => jumpToOriginalMessage(item.msgIndex));
         } else {
           const img = document.createElement("img");
-          img.alt = item.isSticker ? "ملصق" : "صورة";
+          img.alt = "صورة";
           img.decoding = "async";
           tile.appendChild(img);
-          if (item.isSticker) tile.appendChild(makeEl("span", "gal-badge", "ملصق"));
           tile._lazyLoad = async () => {
             const cached = mediaLru.get(entryKey);
             if (cached) { img.src = cached.url; return; }
@@ -2649,10 +2650,12 @@
         const ext = (baseName(att).split(".").pop() || "").toLowerCase();
         if (imgExts.has(ext)) {
           const isSticker = isStickerAttachment(att, msg.body);
-          allImagesList.push({ msgIndex: msg.index, entry, sender: msg.sender, dayKey: msg.dayKey, time: msg.time, name: att, isSticker });
-          allMediaGalleryList.push({ kind: "image", msgIndex: msg.index, entry, sender: msg.sender, dayKey: msg.dayKey, time: msg.time, name: att, isSticker });
+          if (!isSticker) {
+            allImagesList.push({ msgIndex: msg.index, entry, sender: msg.sender, dayKey: msg.dayKey, time: msg.time, name: att });
+            allMediaGalleryList.push({ kind: "image", msgIndex: msg.index, entry, sender: msg.sender, dayKey: msg.dayKey, time: msg.time, name: att });
+          }
         } else if (vidExts.has(ext)) {
-          allMediaGalleryList.push({ kind: "video", msgIndex: msg.index, entry, sender: msg.sender, dayKey: msg.dayKey, time: msg.time, name: att, isSticker: false });
+          allMediaGalleryList.push({ kind: "video", msgIndex: msg.index, entry, sender: msg.sender, dayKey: msg.dayKey, time: msg.time, name: att });
         } else if (audExts.has(ext)) {
           allAudioList.push({ msgIndex: msg.index, entry, sender: msg.sender, dayKey: msg.dayKey, time: msg.time, name: att });
         } else {
