@@ -18,10 +18,12 @@
   --wa-sent:#d9fdd3;
   --wa-recv:#ffffff;
   --wa-wall:#efeae2;
+  --wa-bg-grouped:#f2f2f7;
   --wa-ink:#111b21;
   --wa-muted:#667781;
   --wa-blue:#34b7f1;
   --wa-bar-off:#b5c4c9;
+  --wa-star:#e5a912;
   --warn:#fff3cd;
   --warnInk:#664d03;
   --err:#fde8e8;
@@ -29,8 +31,8 @@
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{height:100%;margin:0;background:var(--wa-wall);color:var(--wa-ink);font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Tahoma,Arial,sans-serif}
-body.in-chat{overflow:hidden}
-.app-shell{display:flex;flex-direction:column;height:100dvh;max-width:980px;margin:0 auto;background:var(--wa-wall);box-shadow:0 0 24px #0001}
+body.in-view{overflow:hidden}
+.app-shell{display:flex;flex-direction:column;height:100dvh;max-width:980px;margin:0 auto;background:var(--wa-wall);box-shadow:0 0 24px #0001;position:relative}
 
 /* Header */
 header{position:sticky;top:0;z-index:20;background:var(--wa-header);color:#fff;padding:calc(8px + env(safe-area-inset-top)) 10px 9px;box-shadow:0 1px 4px #0003;flex-shrink:0}
@@ -45,12 +47,12 @@ header{position:sticky;top:0;z-index:20;background:var(--wa-header);color:#fff;p
 
 /* Header dropdown menu */
 .menu-wrap{position:relative}
-.menu-pop{position:absolute;top:42px;left:0;min-width:225px;background:#fff;color:var(--wa-ink);border-radius:12px;box-shadow:0 8px 28px #0003;padding:6px 0;z-index:50;border:1px solid #0001}
+.menu-pop{position:absolute;top:42px;left:0;min-width:235px;background:#fff;color:var(--wa-ink);border-radius:12px;box-shadow:0 8px 28px #0003;padding:6px 0;z-index:50;border:1px solid #0001}
 .menu-item{display:flex;align-items:center;gap:10px;width:100%;text-align:right;background:transparent;border:0;color:var(--wa-ink);padding:11px 14px;font-size:13.5px;border-radius:0;cursor:pointer}
 .menu-item:hover,.menu-item:active{background:#f5f6f6}
 .menu-item.danger{color:var(--errInk)}
 
-/* In-chat WhatsApp Search Bar */
+/* In-chat Search Bar */
 .search-bar{display:flex;align-items:center;gap:6px;background:#f0f2f5;padding:7px 10px;border-bottom:1px solid #d9dee2;flex-shrink:0}
 .search-input-wrap{display:flex;align-items:center;flex:1;background:#fff;border-radius:18px;padding:0 10px;gap:6px;min-width:0}
 .search-input-wrap input{flex:1;border:0;outline:0;background:transparent;padding:8px 2px;font-size:14px;color:var(--wa-ink);min-width:0}
@@ -94,7 +96,6 @@ button.btn.danger{background:var(--err);color:var(--errInk)}
 }
 .messages-list{display:flex;flex-direction:column}
 .vblock{width:100%}
-.vspacer{width:100%;flex-shrink:0}
 
 /* Date pills */
 .day{
@@ -125,6 +126,7 @@ button.btn.danger{background:var(--err);color:var(--errInk)}
   overflow-wrap:anywhere;
   direction:rtl;
   text-align:start;
+  user-select:text;
 }
 .msgrow.me .bubble{background:var(--wa-sent);border-top-right-radius:2px}
 .msgrow.them .bubble{background:var(--wa-recv);border-top-left-radius:2px}
@@ -137,14 +139,49 @@ button.btn.danger{background:var(--err);color:var(--errInk)}
   background:radial-gradient(circle at 0% 100%,transparent 70%,var(--wa-recv) 72%);
 }
 .msgrow.first-in-group{margin-top:8px}
-.msgrow.search-active .bubble{box-shadow:0 0 0 2.5px #00a884, 0 2px 8px #0002}
+.msgrow.search-active .bubble,.msgrow.jump-highlight .bubble{box-shadow:0 0 0 2.5px #00a884, 0 2px 10px #0003}
 mark.hl{background:#ffe564;color:#111b21;border-radius:3px;padding:0 1px}
+
+/* Sticker-only message: transparent, compact, NO oversized bubble */
+.msgrow.sticker-only .bubble{
+  background:transparent!important;
+  box-shadow:none!important;
+  padding:2px 0!important;
+}
+.msgrow.sticker-only.first-in-group .bubble::after{display:none!important}
+.msgrow.sticker-only .meta{
+  display:inline-flex;
+  background:rgba(17,27,33,.48);
+  color:#fff;
+  padding:2px 7px;
+  border-radius:10px;
+  margin-top:3px;
+}
+.msgrow.sticker-only.search-active .bubble,.msgrow.sticker-only.jump-highlight .bubble{
+  box-shadow:none!important;
+  outline:2.5px solid #00a884;
+  border-radius:10px;
+}
+
+.msg-more-btn{
+  position:absolute;
+  top:4px;
+  left:4px;
+  width:22px;height:22px;border-radius:50%;border:0;
+  background:rgba(255,255,255,.78);color:#54656f;
+  font-size:13px;line-height:1;display:grid;place-items:center;
+  opacity:0;transition:opacity .15s;cursor:pointer;z-index:3;padding:0;
+}
+.bubble:hover .msg-more-btn,.bubble:focus-within .msg-more-btn{opacity:1}
+@media(hover:none){.msg-more-btn{opacity:.42}}
 
 .sender{font-size:12px;font-weight:700;color:#068b7a;margin-bottom:3px;unicode-bidi:plaintext}
 .body{font-size:14.5px;line-height:1.45;white-space:pre-wrap;unicode-bidi:plaintext;color:var(--wa-ink)}
+.body a{color:#027eb5;text-decoration:underline;word-break:break-all}
 .meta{display:flex;justify-content:flex-end;gap:4px;align-items:center;color:var(--wa-muted);font-size:10.5px;margin-top:3px;direction:ltr;user-select:none}
+.star-ind{color:var(--wa-star);font-size:11px;line-height:1}
 
-/* Automatic Image Bubbles */
+/* Automatic Image Bubbles (Large clear photos) */
 .attachment{margin-top:3px;display:flex;flex-direction:column;gap:5px}
 .media-img-wrap{
   position:relative;
@@ -169,6 +206,33 @@ mark.hl{background:#ffe564;color:#111b21;border-radius:3px;padding:0 1px}
 .media-img-wrap.loaded{min-height:0;background:transparent}
 .media-img-wrap.loaded img{opacity:1}
 .media-loading{position:absolute;inset:0;display:grid;place-items:center;font-size:12px;color:#54656f;background:#e5edea}
+
+/* WhatsApp Sticker Bubbles (Small ~150-165px, aspect-preserving, transparent) */
+.media-sticker-wrap{
+  position:relative;
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  max-width:164px;
+  max-height:164px;
+  min-width:64px;
+  min-height:64px;
+  background:transparent;
+  cursor:pointer;
+}
+.media-sticker-wrap img{
+  display:block;
+  max-width:160px;
+  max-height:160px;
+  width:auto;
+  height:auto;
+  object-fit:contain;
+  background:transparent;
+  opacity:0;
+  transition:opacity .18s ease;
+}
+.media-sticker-wrap.loaded{min-width:0;min-height:0}
+.media-sticker-wrap.loaded img{opacity:1}
 
 /* Automatic Video Bubbles */
 .media-video-wrap{position:relative;border-radius:8px;overflow:hidden;background:#000;max-width:min(100%,320px);min-width:210px}
@@ -253,6 +317,70 @@ mark.hl{background:#ffe564;color:#111b21;border-radius:3px;padding:0 1px}
   display:grid;place-items:center;cursor:pointer;z-index:15;
 }
 
+/* Sub-Pages: Contact Info, Gallery, Starred Messages */
+.subpage{flex:1;display:flex;flex-direction:column;min-height:0;background:var(--wa-bg-grouped)}
+.sub-nav{
+  display:flex;align-items:center;gap:8px;
+  background:var(--wa-header);color:#fff;
+  padding:calc(8px + env(safe-area-inset-top)) 10px 9px;
+  box-shadow:0 1px 4px #0002;flex-shrink:0;
+}
+.sub-nav h2{flex:1;margin:0;font-size:16px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sub-scroll{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:12px 12px calc(24px + env(safe-area-inset-bottom))}
+
+/* Contact Info Page */
+.ci-hero{background:#fff;border-radius:14px;padding:20px 14px;text-align:center;box-shadow:0 1px 2px #0001;margin-bottom:12px}
+.ci-avatar{width:84px;height:84px;border-radius:50%;background:#d8f3ec;color:var(--wa-header);display:grid;place-items:center;font-size:34px;font-weight:700;margin:0 auto 10px}
+.ci-name{font-size:20px;font-weight:700;margin:0 0 4px}
+.ci-sub{font-size:12.5px;color:var(--wa-muted)}
+.ci-stats{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:14px}
+.ci-stat{background:#f5f7f8;border-radius:10px;padding:8px 4px;cursor:pointer;border:0;text-align:center;color:var(--wa-ink)}
+.ci-stat strong{display:block;font-size:15px;color:var(--wa-header)}
+.ci-stat span{display:block;font-size:11px;color:var(--wa-muted);margin-top:2px}
+.ci-group{background:#fff;border-radius:14px;overflow:hidden;box-shadow:0 1px 2px #0001;margin-bottom:12px}
+.ci-row{display:flex;align-items:center;gap:12px;width:100%;background:#fff;border:0;border-bottom:1px solid #eceff1;padding:13px 14px;font-size:14.5px;color:var(--wa-ink);cursor:pointer;text-align:right}
+.ci-row:last-child{border-bottom:0}
+.ci-row:active{background:#f5f6f6}
+.ci-row .ci-label{flex:1;font-weight:500}
+.ci-row .ci-val{font-size:13px;color:var(--wa-muted)}
+.ci-row.danger{color:var(--errInk)}
+
+/* Media, Links, Docs & Audio Gallery */
+.gal-tabs{display:flex;background:#fff;border-bottom:1px solid #d9dee2;flex-shrink:0}
+.gal-tab{flex:1;border:0;background:transparent;padding:11px 6px;font-size:13.5px;font-weight:600;color:var(--wa-muted);cursor:pointer;border-bottom:2.5px solid transparent}
+.gal-tab.active{color:var(--wa-header);border-bottom-color:var(--wa-teal)}
+.gal-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}
+@media(min-width:640px){.gal-grid{grid-template-columns:repeat(4,1fr);gap:6px}}
+.gal-tile{position:relative;aspect-ratio:1/1;background:#dce5e2;border-radius:6px;overflow:hidden;cursor:pointer}
+.gal-tile img,.gal-tile video{width:100%;height:100%;object-fit:cover;display:block}
+.gal-tile.is-sticker{background:#f7f5f0;padding:8px}
+.gal-tile.is-sticker img{object-fit:contain}
+.gal-badge{position:absolute;bottom:4px;left:4px;background:rgba(17,27,33,.68);color:#fff;font-size:10px;padding:2px 6px;border-radius:6px}
+.gal-jump{position:absolute;top:4px;right:4px;background:rgba(17,27,33,.68);color:#fff;border:0;border-radius:6px;font-size:10px;padding:3px 6px;cursor:pointer}
+.gal-list{display:flex;flex-direction:column;gap:8px}
+.gal-card{background:#fff;border-radius:12px;padding:12px;box-shadow:0 1px 2px #0001}
+.gal-card-head{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12px;color:var(--wa-muted);margin-bottom:6px}
+.gal-card-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.gal-link-url{display:block;font-size:13px;color:#027eb5;word-break:break-all;margin-bottom:4px;direction:ltr;text-align:left}
+.gal-card-snippet{font-size:13px;color:var(--wa-ink);white-space:pre-wrap;unicode-bidi:plaintext}
+
+/* Starred Messages Page */
+.star-card{background:#fff;border-radius:12px;padding:12px;box-shadow:0 1px 2px #0001;margin-bottom:9px;cursor:pointer}
+.star-card-head{display:flex;justify-content:space-between;align-items:center;font-size:12px;color:var(--wa-muted);margin-bottom:6px;gap:8px}
+.star-card-sender{font-weight:700;color:var(--wa-header)}
+.star-card-preview{display:flex;gap:10px;align-items:center}
+.star-card-thumb{width:54px;height:54px;border-radius:8px;object-fit:cover;background:#e5edea;flex-shrink:0}
+.star-card-thumb.is-sticker{object-fit:contain;background:transparent}
+.star-card-body{flex:1;min-width:0;font-size:14px;white-space:pre-wrap;unicode-bidi:plaintext}
+
+/* Contextual Long-Press Action Sheet */
+.sheet-backdrop{position:fixed;inset:0;z-index:95;background:#0006;display:flex;align-items:flex-end;justify-content:center;padding:12px}
+.sheet-card{width:100%;max-width:440px;background:#fff;border-radius:16px;padding:10px;box-shadow:0 10px 32px #0004}
+.sheet-preview{font-size:12.5px;color:var(--wa-muted);padding:8px 10px;border-bottom:1px solid #eceff1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sheet-btn{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;border:0;background:#fff;color:var(--wa-ink);font-size:15px;font-weight:500;padding:13px;border-radius:10px;cursor:pointer}
+.sheet-btn:active{background:#f2f4f5}
+.sheet-btn.cancel{color:var(--errInk);margin-top:4px;background:#f8f9fa}
+
 /* Full-screen Image Lightbox */
 .lightbox{
   position:fixed;inset:0;z-index:100;background:#000f;color:#fff;
@@ -281,7 +409,7 @@ mark.hl{background:#ffe564;color:#111b21;border-radius:3px;padding:0 1px}
 .lb-nav.prev{right:12px}
 .lb-nav.next{left:12px}
 .lb-bottom{
-  display:flex;justify-content:center;align-items:center;gap:14px;
+  display:flex;justify-content:center;align-items:center;gap:12px;
   padding:10px 12px calc(14px + env(safe-area-inset-bottom));
   background:linear-gradient(transparent,#000b);font-size:12.5px;
 }
@@ -307,6 +435,7 @@ footer{text-align:center;color:#78858b;font-size:11px;padding:14px 5px}
 </head>
 <body>
 <div class="app-shell">
+  <!-- Main Chat / Welcome Header -->
   <header id="appHeader">
     <div class="top">
       <button id="headerBackBtn" class="icon-btn hidden" type="button" aria-label="رجوع">
@@ -325,6 +454,9 @@ footer{text-align:center;color:#78858b;font-size:11px;padding:14px 5px}
           <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg>
         </button>
         <div class="menu-pop hidden" id="chatMenuPop">
+          <button class="menu-item" id="menuContactInfoBtn" type="button">معلومات جهة الاتصال</button>
+          <button class="menu-item" id="menuGalleryBtn" type="button">الوسائط والروابط والمستندات</button>
+          <button class="menu-item" id="menuStarredBtn" type="button">الرسائل المميّزة بنجمة</button>
           <button class="menu-item" id="menuIdentityBtn" type="button">تعديل الاسم وتحديد «أنا»</button>
           <button class="menu-item" id="menuReplaceBtn" type="button">فتح / استبدال ملف المحادثة</button>
           <button class="menu-item danger" id="menuDeleteBtn" type="button">حذف المحادثة المحفوظة</button>
@@ -334,6 +466,7 @@ footer{text-align:center;color:#78858b;font-size:11px;padding:14px 5px}
     </div>
   </header>
 
+  <!-- In-Chat Search Bar -->
   <div class="search-bar hidden" id="searchBar">
     <div class="search-input-wrap">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#667781" stroke-width="2.2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>
@@ -345,6 +478,7 @@ footer{text-align:center;color:#78858b;font-size:11px;padding:14px 5px}
     <button class="search-close-btn" id="searchCloseBtn" type="button">إلغاء</button>
   </div>
 
+  <!-- Welcome / Import Screen -->
   <div id="welcomeWrap">
     <section class="panel" id="welcome">
       <h1>محادثتك، بشكل يشبه الواتساب</h1>
@@ -370,6 +504,7 @@ footer{text-align:center;color:#78858b;font-size:11px;padding:14px 5px}
     <footer>محادثتي — تعمل دون إنترنت بعد تثبيتها وحفظ المحادثة.</footer>
   </div>
 
+  <!-- Chat Conversation Screen -->
   <section id="chatArea" class="hidden">
     <div class="chat-scroller" id="chatScroller">
       <div class="messages-list" id="messages"></div>
@@ -378,9 +513,97 @@ footer{text-align:center;color:#78858b;font-size:11px;padding:14px 5px}
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
     </button>
   </section>
+
+  <!-- Contact Information Screen -->
+  <section id="contactInfoView" class="subpage hidden">
+    <div class="sub-nav">
+      <button id="ciBackBtn" class="icon-btn" type="button" aria-label="رجوع للمحادثة">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg>
+      </button>
+      <h2>معلومات جهة الاتصال</h2>
+      <button id="ciEditBtn" class="toolbarbtn" type="button">تعديل</button>
+    </div>
+    <div class="sub-scroll">
+      <div class="ci-hero">
+        <div class="ci-avatar" id="ciAvatar">أ</div>
+        <h3 class="ci-name" id="ciName">جهة الاتصال</h3>
+        <div class="ci-sub" id="ciSub"></div>
+        <div class="ci-stats">
+          <button class="ci-stat" id="ciStatMedia" type="button"><strong id="ciMediaCount">0</strong><span>وسائط</span></button>
+          <button class="ci-stat" id="ciStatLinks" type="button"><strong id="ciLinksCount">0</strong><span>روابط</span></button>
+          <button class="ci-stat" id="ciStatDocs" type="button"><strong id="ciDocsCount">0</strong><span>مستندات</span></button>
+          <button class="ci-stat" id="ciStatAudio" type="button"><strong id="ciAudioCount">0</strong><span>صوتيات</span></button>
+        </div>
+      </div>
+      <div class="ci-group">
+        <button class="ci-row" id="ciMediaRow" type="button">
+          <span class="ci-label">الوسائط والروابط والمستندات</span>
+          <span class="ci-val" id="ciMediaTotal">0</span>
+        </button>
+        <button class="ci-row" id="ciStarredRow" type="button">
+          <span class="ci-label">الرسائل المميّزة بنجمة</span>
+          <span class="ci-val" id="ciStarredCount">0</span>
+        </button>
+        <button class="ci-row" id="ciAudioRow" type="button">
+          <span class="ci-label">الرسائل الصوتية والملفات الصوتية</span>
+          <span class="ci-val" id="ciAudioRowCount">0</span>
+        </button>
+      </div>
+      <div class="ci-group">
+        <button class="ci-row" id="ciIdentityRow" type="button">
+          <span class="ci-label">تعديل اسم جهة الاتصال وهوية «أنا»</span>
+          <span class="ci-val" id="ciMeLabel"></span>
+        </button>
+        <button class="ci-row" id="ciReplaceRow" type="button">
+          <span class="ci-label">استبدال / استيراد ملف محادثة</span>
+        </button>
+        <button class="ci-row danger" id="ciDeleteRow" type="button">
+          <span class="ci-label">حذف المحادثة المحفوظة من التطبيق</span>
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Media, Links, Docs & Audio Gallery Screen -->
+  <section id="galleryView" class="subpage hidden">
+    <div class="sub-nav">
+      <button id="galBackBtn" class="icon-btn" type="button" aria-label="رجوع">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg>
+      </button>
+      <h2>الوسائط والروابط والمستندات</h2>
+    </div>
+    <div class="gal-tabs" id="galTabs">
+      <button class="gal-tab active" data-tab="media" type="button">الوسائط</button>
+      <button class="gal-tab" data-tab="links" type="button">الروابط</button>
+      <button class="gal-tab" data-tab="docs" type="button">المستندات</button>
+      <button class="gal-tab" data-tab="audio" type="button">الصوتيات</button>
+    </div>
+    <div class="sub-scroll" id="galBody"></div>
+  </section>
+
+  <!-- Starred Messages Screen -->
+  <section id="starredView" class="subpage hidden">
+    <div class="sub-nav">
+      <button id="starBackBtn" class="icon-btn" type="button" aria-label="رجوع">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg>
+      </button>
+      <h2>الرسائل المميّزة بنجمة</h2>
+    </div>
+    <div class="sub-scroll" id="starredList"></div>
+  </section>
 </div>
 
-<!-- Full-screen Lightbox Viewer -->
+<!-- Message Long-Press / Context Action Sheet -->
+<div class="sheet-backdrop hidden" id="msgActionSheet" role="dialog" aria-modal="true">
+  <div class="sheet-card">
+    <div class="sheet-preview" id="sheetPreview"></div>
+    <button class="sheet-btn" id="actStarBtn" type="button">تمييز بنجمة</button>
+    <button class="sheet-btn" id="actCopyBtn" type="button">نسخ النص</button>
+    <button class="sheet-btn cancel" id="actCancelBtn" type="button">إلغاء</button>
+  </div>
+</div>
+
+<!-- Full-screen Image Lightbox Viewer -->
 <div class="lightbox hidden" id="lightbox" role="dialog" aria-modal="true">
   <div class="lb-top">
     <button class="icon-btn" id="lbCloseBtn" type="button" aria-label="إغلاق">
@@ -390,6 +613,7 @@ footer{text-align:center;color:#78858b;font-size:11px;padding:14px 5px}
       <strong id="lbSender"></strong>
       <small id="lbDate"></small>
     </div>
+    <button class="lb-pill" id="lbJumpBtn" type="button">الرسالة</button>
     <button class="icon-btn" id="lbDownloadBtn" type="button" aria-label="حفظ الصورة">
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>
     </button>

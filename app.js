@@ -2,6 +2,7 @@
   "use strict";
 
   const $ = (id) => document.getElementById(id);
+  const appHeader = $("appHeader");
   const input = $("fileInput");
   const statusEl = $("status");
   const welcomeWrap = $("welcomeWrap");
@@ -17,6 +18,9 @@
   const chatMenuWrap = $("chatMenuWrap");
   const chatMenuBtn = $("chatMenuBtn");
   const chatMenuPop = $("chatMenuPop");
+  const menuContactInfoBtn = $("menuContactInfoBtn");
+  const menuGalleryBtn = $("menuGalleryBtn");
+  const menuStarredBtn = $("menuStarredBtn");
   const menuIdentityBtn = $("menuIdentityBtn");
   const menuReplaceBtn = $("menuReplaceBtn");
   const menuDeleteBtn = $("menuDeleteBtn");
@@ -41,6 +45,47 @@
   const backToChatBtn = $("backToChatBtn");
   const storageInfoEl = $("storageInfo");
 
+  // Contact Info & Galleries & Starred Views
+  const contactInfoView = $("contactInfoView");
+  const ciBackBtn = $("ciBackBtn");
+  const ciEditBtn = $("ciEditBtn");
+  const ciAvatar = $("ciAvatar");
+  const ciName = $("ciName");
+  const ciSub = $("ciSub");
+  const ciStatMedia = $("ciStatMedia");
+  const ciStatLinks = $("ciStatLinks");
+  const ciStatDocs = $("ciStatDocs");
+  const ciStatAudio = $("ciStatAudio");
+  const ciMediaCount = $("ciMediaCount");
+  const ciLinksCount = $("ciLinksCount");
+  const ciDocsCount = $("ciDocsCount");
+  const ciAudioCount = $("ciAudioCount");
+  const ciMediaRow = $("ciMediaRow");
+  const ciMediaTotal = $("ciMediaTotal");
+  const ciStarredRow = $("ciStarredRow");
+  const ciStarredCount = $("ciStarredCount");
+  const ciAudioRow = $("ciAudioRow");
+  const ciAudioRowCount = $("ciAudioRowCount");
+  const ciIdentityRow = $("ciIdentityRow");
+  const ciMeLabel = $("ciMeLabel");
+  const ciReplaceRow = $("ciReplaceRow");
+  const ciDeleteRow = $("ciDeleteRow");
+
+  const galleryView = $("galleryView");
+  const galBackBtn = $("galBackBtn");
+  const galTabs = $("galTabs");
+  const galBody = $("galBody");
+
+  const starredView = $("starredView");
+  const starBackBtn = $("starBackBtn");
+  const starredList = $("starredList");
+
+  const msgActionSheet = $("msgActionSheet");
+  const sheetPreview = $("sheetPreview");
+  const actStarBtn = $("actStarBtn");
+  const actCopyBtn = $("actCopyBtn");
+  const actCancelBtn = $("actCancelBtn");
+
   const identityModal = $("identityModal");
   const meSelect = $("meSelect");
   const contactNameInput = $("contactNameInput");
@@ -54,6 +99,7 @@
   const lbDate = $("lbDate");
   const lbCounter = $("lbCounter");
   const lbCloseBtn = $("lbCloseBtn");
+  const lbJumpBtn = $("lbJumpBtn");
   const lbDownloadBtn = $("lbDownloadBtn");
   const lbPrevBtn = $("lbPrevBtn");
   const lbNextBtn = $("lbNextBtn");
@@ -68,7 +114,7 @@
   const CHUNK_SIZE = 2 * 1024 * 1024;
   const BLOCK_SIZE = 40;
   const VIRTUAL_THRESHOLD = 1200;
-  const MEDIA_CACHE_LIMIT = 100;
+  const MEDIA_CACHE_LIMIT = 120;
   const IDB_NAME = "my_chat_offline_db";
   const IDB_STORE = "kv";
 
@@ -82,37 +128,53 @@
   let essentialMap = new Map();
   let allMessages = [];
   let sendersList = [];
+
+  // Conversation Media & Link Indexes
   let allImagesList = [];
+  let allMediaGalleryList = []; // photos & videos (newest first)
+  let allLinksList = [];
+  let allDocsList = [];
+  let allAudioList = [];
   let blocks = [];
 
   let contactName = "";
   let contactDisplayOverride = "";
   let myName = "";
   let currentArchiveName = "";
-  let currentMode = "none"; // "full-zip" | "essential" | "idb-essential" | "direct" | "txt"
+  let currentMode = "none";
   let currentMeta = null;
   let pendingFile = null;
   let pendingParsed = null;
   let isImporting = false;
 
+  // Navigation & Scroll state
+  let currentScreen = "welcome"; // "welcome" | "chat" | "contactInfo" | "gallery" | "starred"
+  let savedChatScrollTop = 0;
+  let galleryReturnScreen = "contactInfo";
+  let activeGalleryTab = "media";
+
+  // Starred messages state: Map<msgIndex, { msgIndex, fp, sender, dayKey, time, cleanBody, atts, starredAt }>
+  let starredMap = new Map();
+  let sheetTargetMsg = null;
+
   // Media / Audio state
-  const mediaLru = new Map(); // entryKey -> { url, blob }
-  const mediaInFlight = new Map(); // entryKey -> Promise
-  const audioMetaCache = new Map(); // entryKey -> { url, duration, peaks, isWav }
+  const mediaLru = new Map();
+  const audioMetaCache = new Map();
   const audioInFlight = new Map();
   let mediaObserver = null;
+  let galleryObserver = null;
   const mediaQueue = [];
   let mediaActiveCount = 0;
   const MAX_MEDIA_CONCURRENCY = 3;
 
-  let activeAudioState = null; // { audio, playBtn, timeEl, bars, knobEl, entryKey }
+  let activeAudioState = null;
   let globalPlaybackSpeed = 1;
   let sharedAudioCtx = null;
   let opusDecoderLoader = null;
 
   // Search state
   let searchQuery = "";
-  let searchMatches = []; // array of message indices in chronological order
+  let searchMatches = [];
   let searchCursor = -1;
   let activeSearchMsgIndex = -1;
   let savedScrollBeforeSearch = 0;
@@ -217,6 +279,16 @@
     );
   }
 
+  function isStickerAttachment(attName, msgBody) {
+    const base = baseName(attName).toLowerCase();
+    const ext = base.split(".").pop() || "";
+    if (ext !== "webp") return false;
+    if (/^(?:stk-|sticker[-_.]|\d+-sticker-)/i.test(base)) return true;
+    if (/(?:^|[-_])sticker(?:[-_.]|$)/i.test(base)) return true;
+    if (msgBody && /<\s*attached:\s*[^>]*(?:stk-|sticker)[^>]*\.webp\s*>/i.test(msgBody)) return true;
+    return false;
+  }
+
   function makeEl(tag, cls, text) {
     const e = document.createElement(tag);
     if (cls) e.className = cls;
@@ -274,7 +346,6 @@
       try { URL.revokeObjectURL(item.url); } catch (_) {}
     }
     mediaLru.clear();
-    mediaInFlight.clear();
     for (const item of audioMetaCache.values()) {
       if (item && item.url) {
         try { URL.revokeObjectURL(item.url); } catch (_) {}
@@ -299,7 +370,7 @@
       const oldest = mediaLru.get(oldestKey);
       mediaLru.delete(oldestKey);
       if (oldest && oldest.url) {
-        const nodes = messagesEl.querySelectorAll("img, video");
+        const nodes = document.querySelectorAll("img, video");
         let stillShown = false;
         for (let i = 0; i < nodes.length; i++) {
           if (nodes[i].src === oldest.url) {
@@ -333,7 +404,7 @@
     throw wrapped;
   }
 
-  // ---- OPFS & IndexedDB Helpers (Preserves Existing Data) ----
+  // ---- OPFS & IndexedDB Helpers (Preserves All Existing Data) ----
   function hasOPFS() {
     return !!(navigator.storage && typeof navigator.storage.getDirectory === "function");
   }
@@ -503,6 +574,94 @@
         storageInfoEl.classList.remove("hidden");
       }
     } catch (_) {}
+  }
+
+  // ---- Starred Messages Persistence (IndexedDB + OPFS meta backup) ----
+  function getConversationStorageKey() {
+    return "starred:" + normKey(currentArchiveName || (currentMeta && currentMeta.name) || "chat") + "::" + allMessages.length;
+  }
+
+  function msgFingerprint(m) {
+    return `${m.dayKey}|${m.time}|${m.sender}|${(m.cleanBody || "").slice(0, 60)}|${(m.atts || []).join(",")}`;
+  }
+
+  async function loadStarredMessages() {
+    starredMap.clear();
+    if (!allMessages.length) return;
+    const key = getConversationStorageKey();
+    let list = null;
+    try {
+      list = await idbGet(key);
+    } catch (_) {}
+    if ((!list || !list.length) && currentMeta && Array.isArray(currentMeta.starredItems)) {
+      list = currentMeta.starredItems;
+    }
+    if (!Array.isArray(list)) return;
+
+    for (const item of list) {
+      if (!item || typeof item.msgIndex !== "number") continue;
+      const m = allMessages[item.msgIndex];
+      if (m && (!item.fp || msgFingerprint(m) === item.fp)) {
+        starredMap.set(m.index, item);
+      } else if (item.fp) {
+        const found = allMessages.find((x) => msgFingerprint(x) === item.fp);
+        if (found) {
+          starredMap.set(found.index, Object.assign({}, item, { msgIndex: found.index }));
+        }
+      }
+    }
+  }
+
+  async function persistStarredMessages() {
+    const key = getConversationStorageKey();
+    const arr = Array.from(starredMap.values()).sort((a, b) => a.msgIndex - b.msgIndex);
+    try {
+      await idbPut(key, arr);
+    } catch (_) {}
+    if (currentMeta && ["full-zip", "essential", "idb-essential"].includes(currentMode)) {
+      try {
+        currentMeta.starredItems = arr;
+        await writeMetaSafe(currentMeta);
+      } catch (_) {}
+    }
+  }
+
+  async function toggleStarMessage(msg) {
+    if (!msg) return;
+    const idx = msg.index;
+    if (starredMap.has(idx)) {
+      starredMap.delete(idx);
+    } else {
+      starredMap.set(idx, {
+        msgIndex: idx,
+        fp: msgFingerprint(msg),
+        sender: msg.sender,
+        dayKey: msg.dayKey,
+        time: msg.time,
+        cleanBody: msg.cleanBody,
+        atts: msg.atts || [],
+        starredAt: Date.now()
+      });
+    }
+
+    // Update live bubble star indicator without full chat re-render
+    const row = messagesEl.querySelector(`.msgrow[data-msg-idx="${idx}"]`);
+    if (row) {
+      const meta = row.querySelector(".meta");
+      if (meta) {
+        const existingStar = meta.querySelector(".star-ind");
+        const isNowStarred = starredMap.has(idx);
+        if (isNowStarred && !existingStar) {
+          const starSpan = makeEl("span", "star-ind", "★");
+          meta.insertBefore(starSpan, meta.firstChild);
+        } else if (!isNowStarred && existingStar) {
+          existingStar.remove();
+        }
+      }
+    }
+    await persistStarredMessages();
+    if (currentScreen === "contactInfo") renderContactInfo();
+    if (currentScreen === "starred") renderStarredPage();
   }
 
   // ---- ZIP & ZIP64 Parser ----
@@ -715,9 +874,7 @@
       const cacheKey =
         essentialMap.get(normKey(entryOrRef.name)) ||
         essentialMap.get(normKey(baseName(entryOrRef.name)));
-      if (!cacheKey) {
-        throw new Error("هذا المرفق غير محفوظ في وضع توفير المساحة.");
-      }
+      if (!cacheKey) throw new Error("هذا المرفق غير محفوظ في وضع توفير المساحة.");
       const dir = await getAppDir();
       const essDir = await dir.getDirectoryHandle(ESSENTIAL_DIR);
       const fh = await essDir.getFileHandle(cacheKey);
@@ -820,10 +977,8 @@
     }
 
     const d = new Date(y, month - 1, day, hh, mm, ss);
-    const dayKey =
-      y + "-" + String(month).padStart(2, "0") + "-" + String(day).padStart(2, "0");
+    const dayKey = y + "-" + String(month).padStart(2, "0") + "-" + String(day).padStart(2, "0");
 
-    // Compact WhatsApp display time (HH:MM AM/PM or HH:MM)
     let displayTime = stripBidi(timeStr).trim();
     if (tm) {
       const hStr = tm[1];
@@ -838,7 +993,6 @@
     const clean = stripBidi(body || "");
     const results = [];
     const seen = new Set();
-
     function addFound(raw) {
       const f = stripBidi(raw).trim().replace(/[),.;]+$/, "");
       if (!f) return;
@@ -848,20 +1002,11 @@
         results.push(f);
       }
     }
-
-    const iosRe = new RegExp(
-      `<\\s*(?:attached|مُ?رفق)\\s*:\\s*([^<>\\r\\n]+?\\.${MEDIA_EXT_RE})\\s*>`,
-      "ig"
-    );
+    const iosRe = new RegExp(`<\\s*(?:attached|مُ?رفق)\\s*:\\s*([^<>\\r\\n]+?\\.${MEDIA_EXT_RE})\\s*>`, "ig");
     let m;
     while ((m = iosRe.exec(clean)) !== null) addFound(m[1]);
-
-    const andRe = new RegExp(
-      `([^\\r\\n<>:"|?*]+?\\.${MEDIA_EXT_RE})\\s*(?:\\(\\s*(?:file attached|تم إرفاق ملف)\\s*\\)|<\\s*(?:attached|مرفق)\\s*>)`,
-      "ig"
-    );
+    const andRe = new RegExp(`([^\\r\\n<>:"|?*]+?\\.${MEDIA_EXT_RE})\\s*(?:\\(\\s*(?:file attached|تم إرفاق ملف)\\s*\\)|<\\s*(?:attached|مرفق)\\s*>)`, "ig");
     while ((m = andRe.exec(clean)) !== null) addFound(m[1]);
-
     if (!results.length) {
       const bareRe = new RegExp(`([^\\s<>:"|?*]+\\.${MEDIA_EXT_RE})`, "ig");
       while ((m = bareRe.exec(clean)) !== null) addFound(m[1]);
@@ -892,10 +1037,8 @@
     const out = [];
     let cur = null;
 
-    const iosLineRe =
-      /^\[(\d{1,2}[\/.-]\d{1,2}[\/.-]\d{2,4})[,،]?\s+(\d{1,2}:\d{2}(?::\d{2})?\s*(?:[AP]M|ص|م)?)\]\s+(.*)$/i;
-    const andLineRe =
-      /^(\d{1,2}[\/.-]\d{1,2}[\/.-]\d{2,4})[,،]?\s+(\d{1,2}:\d{2}(?::\d{2})?\s*(?:[AP]M|ص|م)?)\s+[-–]\s+(.*)$/i;
+    const iosLineRe = /^\[(\d{1,2}[\/.-]\d{1,2}[\/.-]\d{2,4})[,،]?\s+(\d{1,2}:\d{2}(?::\d{2})?\s*(?:[AP]M|ص|م)?)\]\s+(.*)$/i;
+    const andLineRe = /^(\d{1,2}[\/.-]\d{1,2}[\/.-]\d{2,4})[,،]?\s+(\d{1,2}:\d{2}(?::\d{2})?\s*(?:[AP]M|ص|م)?)\s+[-–]\s+(.*)$/i;
 
     for (const rawLine of rawLines) {
       const cleanStart = toAsciiDigits(stripBidi(rawLine)).trimStart();
@@ -905,7 +1048,6 @@
         const payloadRaw = stripBidi(rawLine).trimStart();
         const pm = payloadRaw.match(iosLineRe) || payloadRaw.match(andLineRe);
         const payload = (pm ? pm[3] : m[3]) || "";
-
         const colon = payload.indexOf(":");
         let sender = "WhatsApp";
         let body = payload;
@@ -927,7 +1069,6 @@
     }
     if (cur) out.push(cur);
 
-    // Precompute cleaned text + attachment list once per message for fast search & rendering
     for (let i = 0; i < out.length; i++) {
       const msg = out[i];
       msg.index = i;
@@ -938,7 +1079,7 @@
     return out;
   }
 
-  // ---- Identity & Contact Name Resolution (Section 5) ----
+  // ---- Identity & Contact Name Resolution ----
   function isSelfAliasName(name) {
     const n = normKey(name);
     if (!n) return false;
@@ -952,7 +1093,6 @@
       .replace(/^(?:محادثة|دردشة)\s+واتساب\s+مع\s+/i, "")
       .trim();
     if (!c || c === fileName || !fileName.toLowerCase().endsWith(".zip")) return "";
-    // Critical fix: NEVER treat "Tala Abusheha" from filename as the other contact!
     if (isSelfAliasName(c)) return "";
     return c;
   }
@@ -971,7 +1111,6 @@
     if (savedMyName && senders.includes(savedMyName)) {
       resolvedMe = savedMyName;
     } else {
-      // Auto-detect "Tala Abusheha" (or normalized alias) as ME by default!
       const talaMatch =
         senders.find((s) => normKey(s) === "tala abusheha") ||
         senders.find((s) => isSelfAliasName(s));
@@ -991,28 +1130,21 @@
     if (savedContactDisplay && !isSelfAliasName(savedContactDisplay)) {
       resolvedContact = savedContactDisplay;
     } else if (senders.length >= 2) {
-      const others = resolvedMe
-        ? senders.filter((s) => normKey(s) !== normKey(resolvedMe))
-        : senders;
-      if (others.length === 1) {
-        resolvedContact = others[0];
-      } else if (others.length > 1) {
+      const others = resolvedMe ? senders.filter((s) => normKey(s) !== normKey(resolvedMe)) : senders;
+      if (others.length === 1) resolvedContact = others[0];
+      else if (others.length > 1) {
         resolvedContact =
           guessedContact && !isSelfAliasName(guessedContact)
             ? guessedContact
             : others.slice(0, 3).join("، ");
       }
     } else if (senders.length === 1) {
-      if (!resolvedMe || normKey(senders[0]) !== normKey(resolvedMe)) {
-        resolvedContact = senders[0];
-      } else if (guessedContact && !isSelfAliasName(guessedContact)) {
-        resolvedContact = guessedContact;
-      }
+      if (!resolvedMe || normKey(senders[0]) !== normKey(resolvedMe)) resolvedContact = senders[0];
+      else if (guessedContact && !isSelfAliasName(guessedContact)) resolvedContact = guessedContact;
     } else if (guessedContact && !isSelfAliasName(guessedContact)) {
       resolvedContact = guessedContact;
     }
 
-    // Final safety guarantee: never show user's own name as contact name unless manually overridden
     if (!savedContactDisplay && resolvedMe && normKey(resolvedContact) === normKey(resolvedMe)) {
       resolvedContact = "";
     }
@@ -1065,7 +1197,6 @@
       const end = Math.min(len, start + step);
       let sumSq = 0;
       let count = 0;
-      // Stride inside large windows for fast calculation
       const stride = Math.max(1, Math.floor((end - start) / 64));
       for (let j = start; j < end; j += stride) {
         const v = samples[j];
@@ -1101,7 +1232,6 @@
     view.setUint16(34, 16, true);
     writeStr(36, "data");
     view.setUint32(40, dataBytes, true);
-
     let offset = 44;
     for (let i = 0; i < samplesLength; i++) {
       for (let ch = 0; ch < numChannels; ch++) {
@@ -1132,10 +1262,7 @@
     return new Promise((resolve) => {
       const a = new Audio();
       a.preload = "metadata";
-      const done = (dur) => {
-        a.src = "";
-        resolve(Number.isFinite(dur) && dur > 0 ? dur : 0);
-      };
+      const done = (dur) => { a.src = ""; resolve(Number.isFinite(dur) && dur > 0 ? dur : 0); };
       a.onloadedmetadata = () => done(a.duration);
       a.onerror = () => done(0);
       a.src = url;
@@ -1179,7 +1306,6 @@
         }
       } else {
         playableUrl = URL.createObjectURL(blob);
-        // Try real PCM peak extraction via AudioContext first
         const ctx = getAudioCtx();
         if (ctx) {
           try {
@@ -1188,7 +1314,6 @@
             duration = audioBuf.duration || 0;
             peaks = computePeaksFromPcm(audioBuf.getChannelData(0), 34);
           } catch (_) {
-            // If native AudioContext cannot decode Ogg/Opus, use OggOpusDecoder for real waveform & duration
             if (isOpusLike) {
               try {
                 const lib = await loadOpusDecoderLib();
@@ -1208,12 +1333,8 @@
             }
           }
         }
-        if (!duration) {
-          duration = await probeAudioDuration(playableUrl);
-        }
-        if (!peaks) {
-          peaks = Array(34).fill(0.25);
-        }
+        if (!duration) duration = await probeAudioDuration(playableUrl);
+        if (!peaks) peaks = Array(34).fill(0.25);
       }
 
       const info = { url: playableUrl, duration, peaks, isWav };
@@ -1222,33 +1343,20 @@
     })();
 
     audioInFlight.set(key, task);
-    try {
-      return await task;
-    } finally {
-      audioInFlight.delete(key);
-    }
+    try { return await task; } finally { audioInFlight.delete(key); }
   }
 
   // ---- Active Audio Player Controller ----
-  const SVG_PLAY =
-    '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>';
-  const SVG_PAUSE =
-    '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14"/><rect x="14" y="5" width="4" height="14"/></svg>';
-  const SVG_MIC =
-    '<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M12 14a3 3 0 003-3V5a3 3 0 10-6 0v6a3 3 0 003 3zm5-3a5 5 0 01-10 0H5a7 7 0 006 6.92V21h2v-3.08A7 7 0 0019 11h-2z"/></svg>';
+  const SVG_PLAY = '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>';
+  const SVG_PAUSE = '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14"/><rect x="14" y="5" width="4" height="14"/></svg>';
+  const SVG_MIC = '<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M12 14a3 3 0 003-3V5a3 3 0 10-6 0v6a3 3 0 003 3zm5-3a5 5 0 01-10 0H5a7 7 0 006 6.92V21h2v-3.08A7 7 0 0019 11h-2z"/></svg>';
 
   function updateVoiceVisuals(bars, knobEl, timeEl, ratio, currentSec, totalSec) {
     const clamped = Math.max(0, Math.min(1, ratio));
     const litCount = Math.round(clamped * bars.length);
-    for (let i = 0; i < bars.length; i++) {
-      bars[i].classList.toggle("played", i < litCount);
-    }
+    for (let i = 0; i < bars.length; i++) bars[i].classList.toggle("played", i < litCount);
     knobEl.style.left = clamped * 100 + "%";
-    if (currentSec > 0 && currentSec < totalSec) {
-      timeEl.textContent = formatDuration(currentSec);
-    } else {
-      timeEl.textContent = formatDuration(totalSec);
-    }
+    timeEl.textContent = currentSec > 0 && currentSec < totalSec ? formatDuration(currentSec) : formatDuration(totalSec);
   }
 
   function stopActiveAudio() {
@@ -1312,21 +1420,7 @@
     body.appendChild(errEl);
     wrap.appendChild(body);
 
-    const ui = {
-      wrap,
-      playBtn,
-      wave,
-      bars,
-      knob,
-      timeEl,
-      speedBtn,
-      errEl,
-      entry,
-      origName,
-      totalDuration: 0,
-      loadedInfo: null,
-      audio: null
-    };
+    const ui = { wrap, playBtn, wave, bars, knob, timeEl, speedBtn, errEl, entry, origName, totalDuration: 0, loadedInfo: null, audio: null };
 
     function attachAudioElement(srcUrl) {
       if (!ui.audio) {
@@ -1349,15 +1443,11 @@
           playBtn.setAttribute("aria-label", "تشغيل");
           const dur = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : ui.totalDuration;
           updateVoiceVisuals(bars, knob, timeEl, 0, 0, dur);
-          if (activeAudioState && activeAudioState.ui === ui) {
-            activeAudioState = null;
-          }
+          if (activeAudioState && activeAudioState.ui === ui) activeAudioState = null;
         });
         ui.audio = audio;
       }
-      if (srcUrl && ui.audio.src !== srcUrl) {
-        ui.audio.src = srcUrl;
-      }
+      if (srcUrl && ui.audio.src !== srcUrl) ui.audio.src = srcUrl;
       return ui.audio;
     }
 
@@ -1393,7 +1483,6 @@
 
       playBtn.disabled = true;
       try {
-        // Keep Audio creation/playback synchronous inside tap gesture when already preloaded (iOS Safari requirement)
         let audio = attachAudioElement(ui.loadedInfo ? ui.loadedInfo.url : "");
         const ext = (baseName(entry.name).split(".").pop() || "").toLowerCase();
         const isOpusLike = ext === "opus" || ext === "ogg";
@@ -1432,17 +1521,11 @@
       const speeds = [1, 1.5, 2];
       const next = speeds[(speeds.indexOf(globalPlaybackSpeed) + 1) % speeds.length];
       globalPlaybackSpeed = next;
-      // Update all visible speed pills so speed feels consistent
-      document.querySelectorAll(".voice-speed").forEach((el) => {
-        el.textContent = next + "×";
-      });
+      document.querySelectorAll(".voice-speed").forEach((el) => { el.textContent = next + "×"; });
       if (ui.audio) ui.audio.playbackRate = next;
-      if (activeAudioState && activeAudioState.audio) {
-        activeAudioState.audio.playbackRate = next;
-      }
+      if (activeAudioState && activeAudioState.audio) activeAudioState.audio.playbackRate = next;
     });
 
-    // Draggable / Scrubbable Waveform
     let dragging = false;
     async function scrubAt(clientX) {
       const rect = wave.getBoundingClientRect();
@@ -1455,21 +1538,16 @@
         updateVoiceVisuals(bars, knob, timeEl, ratio, audio.currentTime, dur);
       }
     }
-
     wave.addEventListener("pointerdown", (ev) => {
       dragging = true;
       try { wave.setPointerCapture(ev.pointerId); } catch (_) {}
       scrubAt(ev.clientX);
     });
-    wave.addEventListener("pointermove", (ev) => {
-      if (!dragging) return;
-      scrubAt(ev.clientX);
-    });
+    wave.addEventListener("pointermove", (ev) => { if (dragging) scrubAt(ev.clientX); });
     const endDrag = () => { dragging = false; };
     wave.addEventListener("pointerup", endDrag);
     wave.addEventListener("pointercancel", endDrag);
 
-    // Attach lazy analyzer trigger for IntersectionObserver
     wrap._lazyLoad = () => ensureLoaded(false).catch(() => {});
     return wrap;
   }
@@ -1503,9 +1581,7 @@
           if (!item.isIntersecting) continue;
           const el = item.target;
           mediaObserver.unobserve(el);
-          if (typeof el._lazyLoad === "function") {
-            enqueueMediaTask(el._lazyLoad);
-          }
+          if (typeof el._lazyLoad === "function") enqueueMediaTask(el._lazyLoad);
         }
       },
       { root: chatScroller, rootMargin: "1400px 0px" }
@@ -1515,42 +1591,60 @@
 
   function observeLazy(el) {
     const obs = ensureMediaObserver();
-    if (obs) {
-      obs.observe(el);
-    } else if (typeof el._lazyLoad === "function") {
-      enqueueMediaTask(el._lazyLoad);
-    }
+    if (obs) obs.observe(el);
+    else if (typeof el._lazyLoad === "function") enqueueMediaTask(el._lazyLoad);
   }
 
-  // ---- Search Highlighting Helper (Safe DOM nodes, no innerHTML XSS) ----
-  function appendHighlightedText(parent, text, query) {
+  // ---- Rich Text Rendering (Search Highlights + Clickable URLs, safe DOM nodes) ----
+  const URL_TOKEN_RE = /(https?:\/\/[^\s<>"{}|\\^`\[\]]+|www\.[^\s<>"{}|\\^`\[\]]+)/gi;
+
+  function appendLinkedSegment(parent, segmentText) {
+    let last = 0;
+    URL_TOKEN_RE.lastIndex = 0;
+    let m;
+    while ((m = URL_TOKEN_RE.exec(segmentText)) !== null) {
+      if (m.index > last) parent.appendChild(document.createTextNode(segmentText.slice(last, m.index)));
+      const rawUrl = m[0].replace(/[),.;]+$/, "");
+      const href = /^https?:\/\//i.test(rawUrl) ? rawUrl : "https://" + rawUrl;
+      const a = document.createElement("a");
+      a.href = href;
+      a.target = "_blank";
+      a.rel = "noopener noreferrer";
+      a.textContent = rawUrl;
+      parent.appendChild(a);
+      const trailing = m[0].slice(rawUrl.length);
+      if (trailing) parent.appendChild(document.createTextNode(trailing));
+      last = m.index + m[0].length;
+    }
+    if (last < segmentText.length) parent.appendChild(document.createTextNode(segmentText.slice(last)));
+  }
+
+  function appendRichBodyText(parent, text, query) {
     if (!query) {
-      parent.textContent = text;
+      appendLinkedSegment(parent, text);
       return;
     }
     const normQ = normSearchText(query);
     if (!normQ) {
-      parent.textContent = text;
+      appendLinkedSegment(parent, text);
       return;
     }
-    // Simple exact case-insensitive highlight first, fallback to normalized span scan
+
     const lowerText = text.toLowerCase();
     const lowerQ = query.toLowerCase();
     let idx = lowerText.indexOf(lowerQ);
     if (idx !== -1) {
       let pos = 0;
       while (idx !== -1) {
-        if (idx > pos) parent.appendChild(document.createTextNode(text.slice(pos, idx)));
-        const mark = makeEl("mark", "hl", text.slice(idx, idx + query.length));
-        parent.appendChild(mark);
+        if (idx > pos) appendLinkedSegment(parent, text.slice(pos, idx));
+        parent.appendChild(makeEl("mark", "hl", text.slice(idx, idx + query.length)));
         pos = idx + query.length;
         idx = lowerText.indexOf(lowerQ, pos);
       }
-      if (pos < text.length) parent.appendChild(document.createTextNode(text.slice(pos)));
+      if (pos < text.length) appendLinkedSegment(parent, text.slice(pos));
       return;
     }
 
-    // Normalized Arabic/Unicode highlight preserving exact character positions
     const origChars = Array.from(text);
     let normStr = "";
     const mapIdx = [];
@@ -1570,23 +1664,19 @@
       while (cur !== -1) {
         const origStart = mapIdx[cur];
         const origEnd = mapIdx[cur + normQ.length - 1] + 1;
-        if (origStart > pos) {
-          parent.appendChild(document.createTextNode(origChars.slice(pos, origStart).join("")));
-        }
+        if (origStart > pos) appendLinkedSegment(parent, origChars.slice(pos, origStart).join(""));
         parent.appendChild(makeEl("mark", "hl", origChars.slice(origStart, origEnd).join("")));
         pos = origEnd;
         cur = normStr.indexOf(normQ, cur + normQ.length);
       }
-      if (pos < origChars.length) {
-        parent.appendChild(document.createTextNode(origChars.slice(pos).join("")));
-      }
+      if (pos < origChars.length) appendLinkedSegment(parent, origChars.slice(pos).join(""));
       return;
     }
 
-    parent.textContent = text;
+    appendLinkedSegment(parent, text);
   }
 
-  // ---- Attachment Rendering (Zero manual buttons for images/videos/voice!) ----
+  // ---- Attachment Rendering (Images, Stickers, Voice, Video, Docs) ----
   function renderAttachmentItem(wrap, name, msg) {
     const entry = findEntry(name);
     const ext = (baseName(name).split(".").pop() || "").toLowerCase();
@@ -1597,12 +1687,13 @@
     }
 
     if (["jpg", "jpeg", "png", "webp", "gif", "heic"].includes(ext)) {
-      const box = makeEl("div", "media-img-wrap");
-      const loader = makeEl("div", "media-loading", "جاري عرض الصورة…");
+      const isSticker = isStickerAttachment(name, msg.body);
+      const box = makeEl("div", isSticker ? "media-sticker-wrap" : "media-img-wrap");
+      const loader = isSticker ? null : makeEl("div", "media-loading", "جاري عرض الصورة…");
       const img = document.createElement("img");
-      img.alt = "صورة مرفقة";
+      img.alt = isSticker ? "ملصق واتساب" : "صورة مرفقة";
       img.decoding = "async";
-      box.appendChild(loader);
+      if (loader) box.appendChild(loader);
       box.appendChild(img);
 
       const entryKey = normKey(entry.name);
@@ -1611,24 +1702,22 @@
         img.dataset.loaded = "1";
         img.addEventListener("load", () => {
           box.classList.add("loaded");
-          loader.remove();
+          if (loader) loader.remove();
         }, { once: true });
         img.addEventListener("error", () => {
-          loader.textContent = "تعذّر عرض الصورة: " + baseName(name);
+          if (loader) loader.textContent = "تعذّر عرض الصورة: " + baseName(name);
         }, { once: true });
         img.src = url;
         if (img.complete && img.naturalWidth > 0) {
           box.classList.add("loaded");
-          loader.remove();
+          if (loader) loader.remove();
         }
       };
+
       box._lazyLoad = async () => {
         if (img.dataset.loaded === "1") return;
         const cached = mediaLru.get(entryKey);
-        if (cached) {
-          revealImage(cached.url);
-          return;
-        }
+        if (cached) { revealImage(cached.url); return; }
         const blob = await extractEntry(entry);
         revealImage(cacheMediaUrl(entryKey, blob));
       };
@@ -1664,11 +1753,7 @@
       vbox._lazyLoad = async () => {
         if (video.dataset.loaded === "1") return;
         const cached = mediaLru.get(entryKey);
-        if (cached) {
-          video.src = cached.url;
-          video.dataset.loaded = "1";
-          return;
-        }
+        if (cached) { video.src = cached.url; video.dataset.loaded = "1"; return; }
         const blob = await extractEntry(entry);
         video.src = cacheMediaUrl(entryKey, blob);
         video.dataset.loaded = "1";
@@ -1679,7 +1764,6 @@
       return;
     }
 
-    // Document attachment card (auto-ready local open/save on tap)
     const card = makeEl("div", "doc-card");
     card.appendChild(makeEl("div", "doc-badge", ext.slice(0, 4) || "FILE"));
     const info = makeEl("div", "doc-info");
@@ -1699,6 +1783,51 @@
       }
     });
     wrap.appendChild(card);
+  }
+
+  // ---- Long-Press & Context Menu Handler ----
+  function openMessageActionSheet(msg) {
+    if (!msg) return;
+    sheetTargetMsg = msg;
+    const label = msg.cleanBody || (msg.atts && msg.atts.length ? baseName(msg.atts[0]) : "رسالة");
+    sheetPreview.textContent = `${msg.sender}: ${label}`;
+    actStarBtn.textContent = starredMap.has(msg.index) ? "إزالة النجمة ★" : "تمييز بنجمة ☆";
+    actCopyBtn.classList.toggle("hidden", !msg.cleanBody);
+    msgActionSheet.classList.remove("hidden");
+  }
+
+  function attachBubbleInteractions(bubble, msg) {
+    let pressTimer = null;
+    let startX = 0;
+    let startY = 0;
+
+    bubble.addEventListener("touchstart", (e) => {
+      if (e.touches.length !== 1) return;
+      startX = e.touches[0].clientX;
+      startY = e.touches[0].clientY;
+      pressTimer = setTimeout(() => {
+        pressTimer = null;
+        openMessageActionSheet(msg);
+      }, 480);
+    }, { passive: true });
+
+    bubble.addEventListener("touchmove", (e) => {
+      if (!pressTimer || !e.touches.length) return;
+      if (Math.hypot(e.touches[0].clientX - startX, e.touches[0].clientY - startY) > 10) {
+        clearTimeout(pressTimer);
+        pressTimer = null;
+      }
+    }, { passive: true });
+
+    const cancelPress = () => { if (pressTimer) { clearTimeout(pressTimer); pressTimer = null; } };
+    bubble.addEventListener("touchend", cancelPress);
+    bubble.addEventListener("touchcancel", cancelPress);
+
+    bubble.addEventListener("contextmenu", (e) => {
+      if (e.target && e.target.closest("a")) return;
+      e.preventDefault();
+      openMessageActionSheet(msg);
+    });
   }
 
   // ---- Block-Based Virtualized Continuous Chat Renderer ----
@@ -1721,15 +1850,35 @@
       const firstInGroup = dayChanged || m.sender !== prevSender;
       prevSender = m.sender;
 
+      const isStickerOnly =
+        m.atts &&
+        m.atts.length === 1 &&
+        !m.cleanBody &&
+        isStickerAttachment(m.atts[0], m.body) &&
+        !!findEntry(m.atts[0]);
+
       const row = makeEl(
         "div",
-        "msgrow " + (mine ? "me" : "them") + (firstInGroup ? " first-in-group" : "")
+        "msgrow " +
+          (mine ? "me" : "them") +
+          (firstInGroup ? " first-in-group" : "") +
+          (isStickerOnly ? " sticker-only" : "")
       );
       row.dataset.msgIdx = String(m.index);
       if (m.index === activeSearchMsgIndex) row.classList.add("search-active");
 
       const bubble = makeEl("div", "bubble");
-      if (!mine && firstInGroup && (showSenderName || !myName)) {
+      const moreBtn = makeEl("button", "msg-more-btn", "⋯");
+      moreBtn.type = "button";
+      moreBtn.setAttribute("aria-label", "خيارات الرسالة");
+      moreBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        openMessageActionSheet(m);
+      });
+      bubble.appendChild(moreBtn);
+      attachBubbleInteractions(bubble, m);
+
+      if (!isStickerOnly && !mine && firstInGroup && (showSenderName || !myName)) {
         if (m.sender && m.sender !== "WhatsApp") {
           bubble.appendChild(makeEl("div", "sender", m.sender));
         }
@@ -1737,22 +1886,22 @@
 
       if (m.atts && m.atts.length) {
         const attWrap = makeEl("div", "attachment");
-        for (const attName of m.atts) {
-          renderAttachmentItem(attWrap, attName, m);
-        }
+        for (const attName of m.atts) renderAttachmentItem(attWrap, attName, m);
         bubble.appendChild(attWrap);
       }
 
       if (m.cleanBody) {
         const bodyEl = makeEl("div", "body");
         bodyEl.setAttribute("dir", "auto");
-        appendHighlightedText(bodyEl, m.cleanBody, searchQuery);
+        appendRichBodyText(bodyEl, m.cleanBody, searchQuery);
         bubble.appendChild(bodyEl);
       }
 
-      // Authentic timestamp only (no fabricated delivery ticks when export has none)
-      const meta = makeEl("div", "meta", m.time || "");
+      const meta = makeEl("div", "meta");
+      if (starredMap.has(m.index)) meta.appendChild(makeEl("span", "star-ind", "★"));
+      meta.appendChild(document.createTextNode(m.time || ""));
       bubble.appendChild(meta);
+
       row.appendChild(bubble);
       frag.appendChild(row);
     }
@@ -1776,9 +1925,7 @@
   function updateVirtualWindow() {
     if (!blocks.length) return;
     if (allMessages.length <= VIRTUAL_THRESHOLD) {
-      for (const b of blocks) {
-        if (!b.rendered) renderBlockContent(b);
-      }
+      for (const b of blocks) if (!b.rendered) renderBlockContent(b);
       return;
     }
 
@@ -1789,10 +1936,8 @@
     const keepTop = Math.max(0, scrollTop - 3200);
     const keepBottom = scrollTop + viewH + 3200;
 
-    // Track cumulative height offsets to determine visible blocks
     let y = 0;
     let scrollDelta = 0;
-
     for (let i = 0; i < blocks.length; i++) {
       const b = blocks[i];
       const bTop = y;
@@ -1806,18 +1951,13 @@
         renderBlockContent(b);
         const newH = b.el.offsetHeight || oldH;
         b.height = newH;
-        if (bTop < scrollTop) {
-          scrollDelta += newH - oldH;
-        }
+        if (bTop < scrollTop) scrollDelta += newH - oldH;
       } else if (!inKeep && b.rendered) {
         unrenderBlockContent(b);
       }
       y += b.rendered ? b.el.offsetHeight : b.height;
     }
-
-    if (scrollDelta !== 0) {
-      chatScroller.scrollTop += scrollDelta;
-    }
+    if (scrollDelta !== 0) chatScroller.scrollTop += scrollDelta;
   }
 
   function scheduleVirtualUpdate() {
@@ -1831,8 +1971,7 @@
   }
 
   function updateScrollBottomFab() {
-    const distFromBottom =
-      chatScroller.scrollHeight - (chatScroller.scrollTop + chatScroller.clientHeight);
+    const distFromBottom = chatScroller.scrollHeight - (chatScroller.scrollTop + chatScroller.clientHeight);
     scrollBottomBtn.classList.toggle("hidden", distFromBottom < 300);
   }
 
@@ -1849,9 +1988,7 @@
       const estHeight = (end - start) * 74;
       const el = makeEl("div", "vblock");
       el.dataset.block = String(blocks.length);
-      if (allMessages.length > VIRTUAL_THRESHOLD) {
-        el.style.height = estHeight + "px";
-      }
+      if (allMessages.length > VIRTUAL_THRESHOLD) el.style.height = estHeight + "px";
       messagesEl.appendChild(el);
       blocks.push({ start, end, el, height: estHeight, rendered: false });
     }
@@ -1859,15 +1996,16 @@
     if (allMessages.length <= VIRTUAL_THRESHOLD) {
       for (const b of blocks) renderBlockContent(b);
     } else {
-      // Pre-render the bottom blocks immediately so scrolling to newest is exact
       const startB = Math.max(0, blocks.length - 4);
       for (let i = startB; i < blocks.length; i++) renderBlockContent(blocks[i]);
     }
 
     if (scrollToBottom) {
       chatScroller.scrollTop = chatScroller.scrollHeight;
+      savedChatScrollTop = chatScroller.scrollTop;
       requestAnimationFrame(() => {
         chatScroller.scrollTop = chatScroller.scrollHeight;
+        savedChatScrollTop = chatScroller.scrollTop;
         updateScrollBottomFab();
       });
     }
@@ -1883,7 +2021,7 @@
     }
   }
 
-  function scrollToMessageIndex(msgIdx) {
+  function scrollToMessageIndex(msgIdx, tempHighlight = false) {
     if (msgIdx < 0 || msgIdx >= allMessages.length) return;
     const bIdx = Math.floor(msgIdx / BLOCK_SIZE);
     for (let i = Math.max(0, bIdx - 1); i <= Math.min(blocks.length - 1, bIdx + 1); i++) {
@@ -1893,10 +2031,395 @@
     if (row) {
       row.scrollIntoView({ block: "center", behavior: "auto" });
       scheduleVirtualUpdate();
+      if (tempHighlight) {
+        row.classList.add("jump-highlight");
+        setTimeout(() => row.classList.remove("jump-highlight"), 2200);
+      }
     }
   }
 
-  // ---- WhatsApp In-Chat Search (Section 3) ----
+  function jumpToOriginalMessage(msgIndex) {
+    if (!lightbox.classList.contains("hidden")) closeLightbox();
+    switchScreen("chat", { preserveScroll: false });
+    requestAnimationFrame(() => scrollToMessageIndex(msgIndex, true));
+  }
+
+  // ---- Screen Navigation (Preserves Chat Scroll Position) ----
+  function switchScreen(target, opts = {}) {
+    if (currentScreen === "chat" && target !== "chat") {
+      savedChatScrollTop = chatScroller.scrollTop;
+    }
+    currentScreen = target;
+    chatMenuPop.classList.add("hidden");
+
+    const showMainHeader = target === "welcome" || target === "chat";
+    appHeader.classList.toggle("hidden", !showMainHeader);
+    searchBar.classList.toggle("hidden", target !== "chat" || !searchBar.dataset.open);
+    welcomeWrap.classList.toggle("hidden", target !== "welcome");
+    chatArea.classList.toggle("hidden", target !== "chat");
+    contactInfoView.classList.toggle("hidden", target !== "contactInfo");
+    galleryView.classList.toggle("hidden", target !== "gallery");
+    starredView.classList.toggle("hidden", target !== "starred");
+    document.body.classList.toggle("in-view", target !== "welcome");
+
+    if (target === "chat") {
+      headerBackBtn.classList.remove("hidden");
+      toggleSearchBtn.classList.remove("hidden");
+      chatMenuWrap.classList.remove("hidden");
+      deleteBtn.classList.add("hidden");
+      refreshHeader();
+      if (opts.preserveScroll !== false) {
+        requestAnimationFrame(() => {
+          chatScroller.scrollTop = savedChatScrollTop;
+          scheduleVirtualUpdate();
+        });
+      }
+    } else if (target === "welcome") {
+      headerBackBtn.classList.add("hidden");
+      toggleSearchBtn.classList.add("hidden");
+      chatMenuWrap.classList.add("hidden");
+      titleEl.textContent = "محادثتي";
+      contactAvatarEl.textContent = "♡";
+      subEl.textContent = "عارض محادثات واتساب الخاص";
+      deleteBtn.classList.toggle("hidden", !allMessages.length || currentMode === "direct" || currentMode === "txt");
+      setRecoveryActions({ backToChat: allMessages.length > 0 });
+      updateStorageInfo();
+    } else if (target === "contactInfo") {
+      renderContactInfo();
+    } else if (target === "gallery") {
+      renderGallery(opts.tab || activeGalleryTab);
+    } else if (target === "starred") {
+      renderStarredPage();
+    }
+  }
+
+  // ---- Contact Information Page ----
+  function renderContactInfo() {
+    const firstChar = (contactName || "و").trim().charAt(0).toUpperCase();
+    ciAvatar.textContent = firstChar || "و";
+    ciName.textContent = contactName || "محادثة واتساب";
+    ciSub.textContent = `${allMessages.length} رسالة • ${myName ? `أنتِ: ${myName}` : "تحديد الهوية متاح"}`;
+    const mediaTotal = allMediaGalleryList.length + allLinksList.length + allDocsList.length;
+    ciMediaCount.textContent = String(allMediaGalleryList.length);
+    ciLinksCount.textContent = String(allLinksList.length);
+    ciDocsCount.textContent = String(allDocsList.length);
+    ciAudioCount.textContent = String(allAudioList.length);
+    ciMediaTotal.textContent = String(mediaTotal);
+    ciStarredCount.textContent = String(starredMap.size);
+    ciAudioRowCount.textContent = String(allAudioList.length);
+    ciMeLabel.textContent = myName || "تلقائي";
+  }
+
+  // ---- Media, Links, Docs & Audio Gallery ----
+  function renderGallery(tab) {
+    activeGalleryTab = tab || "media";
+    galTabs.querySelectorAll(".gal-tab").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.tab === activeGalleryTab);
+    });
+    if (galleryObserver) {
+      galleryObserver.disconnect();
+      galleryObserver = null;
+    }
+    galBody.innerHTML = "";
+    galBody.scrollTop = 0;
+
+    if (activeGalleryTab === "media") renderMediaGridTab();
+    else if (activeGalleryTab === "links") renderLinksTab();
+    else if (activeGalleryTab === "docs") renderDocsTab();
+    else if (activeGalleryTab === "audio") renderAudioTab();
+  }
+
+  function renderMediaGridTab() {
+    if (!allMediaGalleryList.length) {
+      galBody.appendChild(makeEl("div", "empty", "لا توجد صور أو فيديوهات في هذه المحادثة."));
+      return;
+    }
+    const grid = makeEl("div", "gal-grid");
+    galBody.appendChild(grid);
+
+    let cursor = 0;
+    const BATCH = 60;
+    const sentinel = makeEl("div", "empty");
+    sentinel.style.padding = "12px";
+    galBody.appendChild(sentinel);
+
+    const obs = typeof IntersectionObserver !== "undefined"
+      ? new IntersectionObserver((items) => {
+          for (const it of items) {
+            if (!it.isIntersecting) continue;
+            const el = it.target;
+            obs.unobserve(el);
+            if (typeof el._lazyLoad === "function") enqueueMediaTask(el._lazyLoad);
+          }
+        }, { root: galBody, rootMargin: "500px 0px" })
+      : null;
+
+    function appendNextBatch() {
+      const end = Math.min(allMediaGalleryList.length, cursor + BATCH);
+      const frag = document.createDocumentFragment();
+      for (let i = cursor; i < end; i++) {
+        const item = allMediaGalleryList[i];
+        const tile = makeEl("div", "gal-tile" + (item.isSticker ? " is-sticker" : ""));
+        const entryKey = normKey(item.entry.name);
+
+        if (item.kind === "video") {
+          const v = document.createElement("video");
+          v.muted = true;
+          v.playsInline = true;
+          v.preload = "metadata";
+          tile.appendChild(v);
+          tile.appendChild(makeEl("span", "gal-badge", "▶ فيديو"));
+          tile._lazyLoad = async () => {
+            const cached = mediaLru.get(entryKey);
+            if (cached) { v.src = cached.url; return; }
+            const blob = await extractEntry(item.entry);
+            v.src = cacheMediaUrl(entryKey, blob);
+          };
+          tile.addEventListener("click", () => jumpToOriginalMessage(item.msgIndex));
+        } else {
+          const img = document.createElement("img");
+          img.alt = item.isSticker ? "ملصق" : "صورة";
+          img.decoding = "async";
+          tile.appendChild(img);
+          if (item.isSticker) tile.appendChild(makeEl("span", "gal-badge", "ملصق"));
+          tile._lazyLoad = async () => {
+            const cached = mediaLru.get(entryKey);
+            if (cached) { img.src = cached.url; return; }
+            const blob = await extractEntry(item.entry);
+            img.src = cacheMediaUrl(entryKey, blob);
+          };
+          tile.addEventListener("click", () => {
+            const lbIdx = allImagesList.findIndex(
+              (x) => x.msgIndex === item.msgIndex && normKey(x.entry.name) === entryKey
+            );
+            openLightbox(lbIdx >= 0 ? lbIdx : 0);
+          });
+        }
+
+        const jumpBtn = makeEl("button", "gal-jump", "الرسالة");
+        jumpBtn.type = "button";
+        jumpBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          jumpToOriginalMessage(item.msgIndex);
+        });
+        tile.appendChild(jumpBtn);
+
+        frag.appendChild(tile);
+        if (obs) obs.observe(tile);
+        else enqueueMediaTask(tile._lazyLoad);
+      }
+      grid.appendChild(frag);
+      cursor = end;
+      if (cursor >= allMediaGalleryList.length) {
+        sentinel.textContent = `إجمالي الوسائط: ${allMediaGalleryList.length}`;
+      } else {
+        sentinel.textContent = `عرض ${cursor} من ${allMediaGalleryList.length}…`;
+      }
+    }
+
+    appendNextBatch();
+    if (cursor < allMediaGalleryList.length && typeof IntersectionObserver !== "undefined") {
+      galleryObserver = new IntersectionObserver((entriesList) => {
+        if (entriesList.some((e) => e.isIntersecting) && cursor < allMediaGalleryList.length) {
+          appendNextBatch();
+        }
+      }, { root: galBody, rootMargin: "400px 0px" });
+      galleryObserver.observe(sentinel);
+    }
+  }
+
+  function renderLinksTab() {
+    if (!allLinksList.length) {
+      galBody.appendChild(makeEl("div", "empty", "لا توجد روابط في هذه المحادثة."));
+      return;
+    }
+    const listEl = makeEl("div", "gal-list");
+    const frag = document.createDocumentFragment();
+    for (const item of allLinksList.slice(0, 500)) {
+      const card = makeEl("div", "gal-card");
+      const head = makeEl("div", "gal-card-head");
+      head.appendChild(makeEl("span", "", item.sender));
+      head.appendChild(makeEl("span", "", `${item.dayKey} • ${item.time}`));
+      card.appendChild(head);
+
+      const a = document.createElement("a");
+      a.className = "gal-link-url";
+      a.href = /^https?:\/\//i.test(item.url) ? item.url : "https://" + item.url;
+      a.target = "_blank";
+      a.rel = "noopener noreferrer";
+      a.textContent = item.url;
+      card.appendChild(a);
+
+      if (item.snippet) card.appendChild(makeEl("div", "gal-card-snippet", item.snippet));
+      const actions = makeEl("div", "gal-card-actions");
+      const openBtn = makeEl("button", "btn secondary", "فتح الرابط");
+      openBtn.type = "button";
+      openBtn.addEventListener("click", () => window.open(a.href, "_blank", "noopener,noreferrer"));
+      const jumpBtn = makeEl("button", "btn", "عرض في المحادثة");
+      jumpBtn.type = "button";
+      jumpBtn.addEventListener("click", () => jumpToOriginalMessage(item.msgIndex));
+      actions.appendChild(openBtn);
+      actions.appendChild(jumpBtn);
+      card.appendChild(actions);
+      frag.appendChild(card);
+    }
+    listEl.appendChild(frag);
+    galBody.appendChild(listEl);
+  }
+
+  function renderDocsTab() {
+    if (!allDocsList.length) {
+      galBody.appendChild(makeEl("div", "empty", "لا توجد مستندات في هذه المحادثة."));
+      return;
+    }
+    const listEl = makeEl("div", "gal-list");
+    const frag = document.createDocumentFragment();
+    for (const item of allDocsList) {
+      const card = makeEl("div", "gal-card");
+      const head = makeEl("div", "gal-card-head");
+      head.appendChild(makeEl("span", "", item.sender));
+      head.appendChild(makeEl("span", "", `${item.dayKey} • ${item.time}`));
+      card.appendChild(head);
+
+      const docRow = makeEl("div", "doc-card");
+      docRow.appendChild(makeEl("div", "doc-badge", item.ext.slice(0, 4) || "DOC"));
+      const info = makeEl("div", "doc-info");
+      info.appendChild(makeEl("div", "doc-name", baseName(item.name)));
+      info.appendChild(makeEl("div", "doc-size", item.size ? formatBytes(item.size) : "مستند"));
+      docRow.appendChild(info);
+      docRow.addEventListener("click", async () => {
+        try {
+          const blob = await extractEntry(item.entry);
+          const url = cacheMediaUrl(normKey(item.entry.name), blob);
+          const a = document.createElement("a");
+          a.href = url;
+          a.download = baseName(item.name);
+          a.click();
+        } catch (e) {
+          alert(e.message);
+        }
+      });
+      card.appendChild(docRow);
+
+      const actions = makeEl("div", "gal-card-actions");
+      const jumpBtn = makeEl("button", "btn", "عرض في المحادثة");
+      jumpBtn.type = "button";
+      jumpBtn.addEventListener("click", () => jumpToOriginalMessage(item.msgIndex));
+      actions.appendChild(jumpBtn);
+      card.appendChild(actions);
+      frag.appendChild(card);
+    }
+    listEl.appendChild(frag);
+    galBody.appendChild(listEl);
+  }
+
+  function renderAudioTab() {
+    if (!allAudioList.length) {
+      galBody.appendChild(makeEl("div", "empty", "لا توجد رسائل صوتية أو ملفات صوت في هذه المحادثة."));
+      return;
+    }
+    const listEl = makeEl("div", "gal-list");
+    const frag = document.createDocumentFragment();
+
+    const obs = typeof IntersectionObserver !== "undefined"
+      ? new IntersectionObserver((items) => {
+          for (const it of items) {
+            if (!it.isIntersecting) continue;
+            obs.unobserve(it.target);
+            if (typeof it.target._lazyLoad === "function") enqueueMediaTask(it.target._lazyLoad);
+          }
+        }, { root: galBody, rootMargin: "600px 0px" })
+      : null;
+
+    for (const item of allAudioList) {
+      const card = makeEl("div", "gal-card");
+      const head = makeEl("div", "gal-card-head");
+      head.appendChild(makeEl("span", "", `${item.sender} (${isMine(item.sender) ? "صادرة" : "واردة"})`));
+      head.appendChild(makeEl("span", "", `${item.dayKey} • ${item.time}`));
+      card.appendChild(head);
+
+      const voiceEl = createVoicePlayerElement(item.entry, item.name);
+      card.appendChild(voiceEl);
+      if (obs) obs.observe(voiceEl);
+      else enqueueMediaTask(voiceEl._lazyLoad);
+
+      const actions = makeEl("div", "gal-card-actions");
+      const jumpBtn = makeEl("button", "btn secondary", "عرض في المحادثة");
+      jumpBtn.type = "button";
+      jumpBtn.addEventListener("click", () => jumpToOriginalMessage(item.msgIndex));
+      actions.appendChild(jumpBtn);
+      card.appendChild(actions);
+      frag.appendChild(card);
+    }
+    listEl.appendChild(frag);
+    galBody.appendChild(listEl);
+  }
+
+  // ---- Starred Messages Page ----
+  function renderStarredPage() {
+    starredList.innerHTML = "";
+    const items = Array.from(starredMap.values()).sort((a, b) => b.msgIndex - a.msgIndex);
+    if (!items.length) {
+      starredList.appendChild(makeEl("div", "empty", "لا توجد رسائل مميّزة بنجمة بعد.\nاضغطي مطولاً على أي رسالة (أو على ⋯) لتمييزها بنجمة."));
+      return;
+    }
+
+    const frag = document.createDocumentFragment();
+    for (const item of items) {
+      const m = allMessages[item.msgIndex] || item;
+      const card = makeEl("div", "star-card");
+      const head = makeEl("div", "star-card-head");
+      head.appendChild(makeEl("span", "star-card-sender", m.sender || ""));
+      head.appendChild(makeEl("span", "", `★ ${m.dayKey} • ${m.time}`));
+      card.appendChild(head);
+
+      const preview = makeEl("div", "star-card-preview");
+      const firstAtt = m.atts && m.atts[0];
+      if (firstAtt) {
+        const entry = findEntry(firstAtt);
+        const ext = (baseName(firstAtt).split(".").pop() || "").toLowerCase();
+        if (entry && ["jpg", "jpeg", "png", "webp", "gif", "heic"].includes(ext)) {
+          const isSt = isStickerAttachment(firstAtt, m.body);
+          const img = document.createElement("img");
+          img.className = "star-card-thumb" + (isSt ? " is-sticker" : "");
+          img.alt = "";
+          const cached = mediaLru.get(normKey(entry.name));
+          if (cached) img.src = cached.url;
+          else extractEntry(entry).then((b) => { img.src = cacheMediaUrl(normKey(entry.name), b); }).catch(() => {});
+          preview.appendChild(img);
+        }
+      }
+
+      const bodyText =
+        m.cleanBody ||
+        (firstAtt ? `مرفق: ${baseName(firstAtt)}` : "رسالة");
+      preview.appendChild(makeEl("div", "star-card-body", bodyText));
+      card.appendChild(preview);
+
+      const actions = makeEl("div", "gal-card-actions");
+      const jumpBtn = makeEl("button", "btn", "الانتقال للرسالة");
+      jumpBtn.type = "button";
+      jumpBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        jumpToOriginalMessage(item.msgIndex);
+      });
+      const unstarBtn = makeEl("button", "btn secondary", "إزالة النجمة");
+      unstarBtn.type = "button";
+      unstarBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        toggleStarMessage(m);
+      });
+      actions.appendChild(jumpBtn);
+      actions.appendChild(unstarBtn);
+      card.appendChild(actions);
+
+      card.addEventListener("click", () => jumpToOriginalMessage(item.msgIndex));
+      frag.appendChild(card);
+    }
+    starredList.appendChild(frag);
+  }
+
+  // ---- WhatsApp In-Chat Search ----
   function runSearch(query) {
     searchQuery = (query || "").trim();
     searchMatches = [];
@@ -1913,9 +2436,7 @@
 
     const normQ = normSearchText(searchQuery);
     for (let i = 0; i < allMessages.length; i++) {
-      if (allMessages[i].searchNorm.includes(normQ)) {
-        searchMatches.push(i);
-      }
+      if (allMessages[i].searchNorm.includes(normQ)) searchMatches.push(i);
     }
 
     if (!searchMatches.length) {
@@ -1926,7 +2447,6 @@
       return;
     }
 
-    // Jump to newest match first (WhatsApp behavior)
     searchCursor = searchMatches.length - 1;
     goToSearchResult(searchCursor);
   }
@@ -1938,21 +2458,21 @@
     searchCounter.textContent = `${searchCursor + 1} من ${searchMatches.length}`;
     searchPrevBtn.disabled = searchCursor <= 0;
     searchNextBtn.disabled = searchCursor >= searchMatches.length - 1;
-
     rerenderRenderedBlocksOnly();
     scrollToMessageIndex(activeSearchMsgIndex);
   }
 
   function openSearchBar() {
     savedScrollBeforeSearch = chatScroller.scrollTop;
+    searchBar.dataset.open = "1";
     searchBar.classList.remove("hidden");
     searchInput.focus();
-    // Preserve exact scroll position when opening search
     chatScroller.scrollTop = savedScrollBeforeSearch;
   }
 
   function closeSearchBar() {
     const hadQuery = !!searchQuery;
+    delete searchBar.dataset.open;
     searchBar.classList.add("hidden");
     searchInput.value = "";
     searchQuery = "";
@@ -1962,13 +2482,11 @@
     searchCounter.textContent = "";
     searchPrevBtn.disabled = true;
     searchNextBtn.disabled = true;
-    if (hadQuery) {
-      rerenderRenderedBlocksOnly();
-    }
+    if (hadQuery) rerenderRenderedBlocksOnly();
     chatScroller.scrollTop = savedScrollBeforeSearch;
   }
 
-  // ---- Full-Screen Lightbox Viewer (Section 2) ----
+  // ---- Full-Screen Lightbox Viewer ----
   function applyLightboxTransform() {
     lbImg.style.transform = `translate(${lbTx}px, ${lbTy}px) scale(${lbScale})`;
     lbZoomResetBtn.textContent = Math.round(lbScale * 100) + "%";
@@ -1997,17 +2515,10 @@
     const entryKey = normKey(item.entry.name);
     lbCurrentName = baseName(item.entry.name);
     const cached = mediaLru.get(entryKey);
-    if (cached) {
-      lbCurrentUrl = cached.url;
-      lbImg.src = cached.url;
-      return;
-    }
+    if (cached) { lbCurrentUrl = cached.url; lbImg.src = cached.url; return; }
     const blob = await extractEntry(item.entry);
     const url = cacheMediaUrl(entryKey, blob);
-    if (lbIndex === index) {
-      lbCurrentUrl = url;
-      lbImg.src = url;
-    }
+    if (lbIndex === index) { lbCurrentUrl = url; lbImg.src = url; }
   }
 
   function closeLightbox() {
@@ -2016,32 +2527,14 @@
     resetLightboxZoom();
   }
 
-  // Lightbox touch & pointer interactions (pinch zoom, pan, double-tap, swipe nav)
-  let lbStartDist = 0;
-  let lbStartScale = 1;
-  let lbSwipeX = 0;
-  let lbPanStartX = 0;
-  let lbPanStartY = 0;
-  let lbPanOrigTx = 0;
-  let lbPanOrigTy = 0;
-  let lbPanning = false;
-
+  let lbStartDist = 0, lbStartScale = 1, lbSwipeX = 0, lbPanStartX = 0, lbPanStartY = 0, lbPanOrigTx = 0, lbPanOrigTy = 0, lbPanning = false;
   lbStage.addEventListener("dblclick", () => {
     if (lbScale > 1.1) resetLightboxZoom();
-    else {
-      lbScale = 2.5;
-      lbTx = 0;
-      lbTy = 0;
-      applyLightboxTransform();
-    }
+    else { lbScale = 2.5; lbTx = 0; lbTy = 0; applyLightboxTransform(); }
   });
-
   lbStage.addEventListener("touchstart", (e) => {
     if (e.touches.length === 2) {
-      lbStartDist = Math.hypot(
-        e.touches[0].clientX - e.touches[1].clientX,
-        e.touches[0].clientY - e.touches[1].clientY
-      );
+      lbStartDist = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
       lbStartScale = lbScale;
     } else if (e.touches.length === 1) {
       lbSwipeX = e.touches[0].clientX;
@@ -2052,13 +2545,9 @@
       lbPanning = lbScale > 1.05;
     }
   }, { passive: true });
-
   lbStage.addEventListener("touchmove", (e) => {
     if (e.touches.length === 2 && lbStartDist > 0) {
-      const dist = Math.hypot(
-        e.touches[0].clientX - e.touches[1].clientX,
-        e.touches[0].clientY - e.touches[1].clientY
-      );
+      const dist = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
       lbScale = Math.max(1, Math.min(4, lbStartScale * (dist / lbStartDist)));
       applyLightboxTransform();
     } else if (e.touches.length === 1 && lbPanning) {
@@ -2067,7 +2556,6 @@
       applyLightboxTransform();
     }
   }, { passive: true });
-
   lbStage.addEventListener("touchend", (e) => {
     if (e.touches.length === 0 && !lbPanning && lbScale <= 1.05 && lbSwipeX) {
       const dx = (e.changedTouches[0]?.clientX || lbSwipeX) - lbSwipeX;
@@ -2078,19 +2566,16 @@
     lbPanning = false;
   });
 
-  lbZoomInBtn.addEventListener("click", () => {
-    lbScale = Math.min(4, lbScale + 0.5);
-    applyLightboxTransform();
-  });
-  lbZoomOutBtn.addEventListener("click", () => {
-    lbScale = Math.max(1, lbScale - 0.5);
-    if (lbScale === 1) { lbTx = 0; lbTy = 0; }
-    applyLightboxTransform();
-  });
+  lbZoomInBtn.addEventListener("click", () => { lbScale = Math.min(4, lbScale + 0.5); applyLightboxTransform(); });
+  lbZoomOutBtn.addEventListener("click", () => { lbScale = Math.max(1, lbScale - 0.5); if (lbScale === 1) { lbTx = 0; lbTy = 0; } applyLightboxTransform(); });
   lbZoomResetBtn.addEventListener("click", resetLightboxZoom);
   lbPrevBtn.addEventListener("click", () => { if (lbIndex > 0) openLightbox(lbIndex - 1); });
   lbNextBtn.addEventListener("click", () => { if (lbIndex < allImagesList.length - 1) openLightbox(lbIndex + 1); });
   lbCloseBtn.addEventListener("click", closeLightbox);
+  lbJumpBtn.addEventListener("click", () => {
+    const item = allImagesList[lbIndex];
+    if (item) jumpToOriginalMessage(item.msgIndex);
+  });
   lbDownloadBtn.addEventListener("click", () => {
     if (!lbCurrentUrl) return;
     const a = document.createElement("a");
@@ -2099,7 +2584,7 @@
     a.click();
   });
 
-  // ---- Header & Identity Modal Updates ----
+  // ---- Header & Identity Modal ----
   function refreshHeader() {
     const modeLabels = {
       "full-zip": "محفوظة كاملة • دون إنترنت",
@@ -2115,14 +2600,7 @@
   }
 
   function showChatView() {
-    document.body.classList.add("in-chat");
-    welcomeWrap.classList.add("hidden");
-    chatArea.classList.remove("hidden");
-    headerBackBtn.classList.remove("hidden");
-    toggleSearchBtn.classList.remove("hidden");
-    chatMenuWrap.classList.remove("hidden");
-    deleteBtn.classList.add("hidden");
-    refreshHeader();
+    switchScreen("chat", { preserveScroll: false });
     hideProgress();
     setRecoveryActions({});
     sayStatus("");
@@ -2130,21 +2608,8 @@
   }
 
   function showWelcomeView(statusMsg, statusKind) {
-    document.body.classList.remove("in-chat");
-    chatArea.classList.add("hidden");
-    searchBar.classList.add("hidden");
-    welcomeWrap.classList.remove("hidden");
-    headerBackBtn.classList.add("hidden");
-    toggleSearchBtn.classList.add("hidden");
-    chatMenuWrap.classList.add("hidden");
-    chatMenuPop.classList.add("hidden");
-    titleEl.textContent = "محادثتي";
-    contactAvatarEl.textContent = "♡";
-    subEl.textContent = "عارض محادثات واتساب الخاص";
-    deleteBtn.classList.toggle("hidden", !allMessages.length || currentMode === "direct" || currentMode === "txt");
-    setRecoveryActions({ backToChat: allMessages.length > 0 });
+    switchScreen("welcome");
     if (statusMsg !== undefined) sayStatus(statusMsg, statusKind);
-    updateStorageInfo();
   }
 
   function openIdentityModal() {
@@ -2165,28 +2630,58 @@
     identityModal.classList.remove("hidden");
   }
 
-  // ---- Archive Indexing & Loading ----
-  function collectImagesList(messages) {
-    const list = [];
+  // ---- Build Full Conversation Indexes (Images, Videos, Links, Docs, Audio) ----
+  function buildConversationIndexes(messages) {
+    allImagesList = [];
+    allMediaGalleryList = [];
+    allLinksList = [];
+    allDocsList = [];
+    allAudioList = [];
+
     const imgExts = new Set(["jpg", "jpeg", "png", "webp", "gif", "heic"]);
+    const vidExts = new Set(["mp4", "mov", "m4v"]);
+    const audExts = new Set(["opus", "ogg", "mp3", "m4a", "aac", "wav", "amr", "3gp"]);
+
     for (const msg of messages) {
       for (const att of msg.atts || []) {
-        const ext = (baseName(att).split(".").pop() || "").toLowerCase();
-        if (!imgExts.has(ext)) continue;
         const entry = findEntry(att);
-        if (entry) {
-          list.push({
+        if (!entry) continue;
+        const ext = (baseName(att).split(".").pop() || "").toLowerCase();
+        if (imgExts.has(ext)) {
+          const isSticker = isStickerAttachment(att, msg.body);
+          allImagesList.push({ msgIndex: msg.index, entry, sender: msg.sender, dayKey: msg.dayKey, time: msg.time, name: att, isSticker });
+          allMediaGalleryList.push({ kind: "image", msgIndex: msg.index, entry, sender: msg.sender, dayKey: msg.dayKey, time: msg.time, name: att, isSticker });
+        } else if (vidExts.has(ext)) {
+          allMediaGalleryList.push({ kind: "video", msgIndex: msg.index, entry, sender: msg.sender, dayKey: msg.dayKey, time: msg.time, name: att, isSticker: false });
+        } else if (audExts.has(ext)) {
+          allAudioList.push({ msgIndex: msg.index, entry, sender: msg.sender, dayKey: msg.dayKey, time: msg.time, name: att });
+        } else {
+          allDocsList.push({ msgIndex: msg.index, entry, sender: msg.sender, dayKey: msg.dayKey, time: msg.time, name: att, ext, size: entry.uncompSize || entry.compSize || 0 });
+        }
+      }
+
+      if (msg.cleanBody) {
+        URL_TOKEN_RE.lastIndex = 0;
+        let um;
+        while ((um = URL_TOKEN_RE.exec(msg.cleanBody)) !== null) {
+          const url = um[0].replace(/[),.;]+$/, "");
+          allLinksList.push({
             msgIndex: msg.index,
-            entry,
+            url,
+            snippet: msg.cleanBody.slice(0, 140),
             sender: msg.sender,
             dayKey: msg.dayKey,
-            time: msg.time,
-            name: att
+            time: msg.time
           });
         }
       }
     }
-    return list;
+
+    // Reverse gallery lists so newest items appear first (WhatsApp convention)
+    allMediaGalleryList.reverse();
+    allLinksList.reverse();
+    allDocsList.reverse();
+    allAudioList.reverse();
   }
 
   async function indexAndParseZip(file, fileName) {
@@ -2215,7 +2710,7 @@
     };
   }
 
-  function applyLoadedData({ file, parsed, fileName, mode, savedMyName, savedContactDisplay, essMap }) {
+  async function applyLoadedData({ file, parsed, fileName, mode, savedMyName, savedContactDisplay, essMap }) {
     clearMediaCaches();
     zipFile = file || null;
     entries = parsed.entries || [];
@@ -2234,7 +2729,8 @@
     contactDisplayOverride = identity.contactDisplayOverride;
     currentArchiveName = fileName;
     currentMode = mode;
-    allImagesList = collectImagesList(allMessages);
+    buildConversationIndexes(allMessages);
+    await loadStarredMessages();
   }
 
   // ---- OPFS Chunked Save & Essential Mode ----
@@ -2251,10 +2747,7 @@
     let existingSize = 0;
     const dir = await getAppDir();
     if (currentMeta && currentMeta.activeArchive) {
-      try {
-        const eh = await dir.getFileHandle(currentMeta.activeArchive);
-        existingSize = (await eh.getFile()).size;
-      } catch (_) {}
+      try { existingSize = (await (await dir.getFileHandle(currentMeta.activeArchive)).getFile()).size; } catch (_) {}
     }
 
     if (navigator.storage && navigator.storage.estimate) {
@@ -2263,16 +2756,12 @@
       if (est.quota && file.size > free * 0.96) {
         if (existingSize > 0 && file.size <= (free + existingSize) * 0.95) {
           throw Object.assign(
-            new Error(
-              `المساحة الحرة الحالية (${formatBytes(free)}) لا تكفي للاحتفاظ بالمحادثة القديمة (${formatBytes(existingSize)}) والجديدة (${formatBytes(file.size)}) معاً أثناء النسخ الآمن. احذفي المحادثة القديمة أولاً أو استخدمي «وضع توفير المساحة».`
-            ),
+            new Error(`المساحة الحرة الحالية (${formatBytes(free)}) لا تكفي للاحتفاظ بالمحادثة القديمة (${formatBytes(existingSize)}) والجديدة (${formatBytes(file.size)}) معاً أثناء النسخ الآمن. احذفي المحادثة القديمة أولاً أو استخدمي «وضع توفير المساحة».`),
             { name: "QuotaExceededError" }
           );
         }
         throw Object.assign(
-          new Error(
-            `حجم الأرشيف (${formatBytes(file.size)}) يتجاوز المساحة المسموح بها للمتصفح (${formatBytes(free)} متاحة من أصل ${formatBytes(est.quota)}). يمكنكِ استخدام «حفظ المحادثة والصوتيات والصور الأساسية» أو «العرض المباشر».`
-          ),
+          new Error(`حجم الأرشيف (${formatBytes(file.size)}) يتجاوز المساحة المسموح بها للمتصفح (${formatBytes(free)} متاحة من أصل ${formatBytes(est.quota)}). يمكنكِ استخدام «حفظ المحادثة والصوتيات والصور الأساسية» أو «العرض المباشر».`),
           { name: "QuotaExceededError" }
         );
       }
@@ -2314,15 +2803,8 @@
           const pct = (offset / total) * 100;
           const elapsed = Math.max(0.1, (performance.now() - startedAt) / 1000);
           const speed = (offset - initialOffset) / elapsed;
-          setProgress(
-            pct,
-            `${Math.round(pct)}% • ${formatBytes(offset)} / ${formatBytes(total)} • ${formatBytes(speed)}/ث (${initRes.mode})`
-          );
-          sayStatus(
-            initialOffset > 0 && chunkIndex <= 2
-              ? `تم استئناف الحفظ من ${formatBytes(initialOffset)}… لا تغلقي التطبيق.`
-              : `جاري حفظ الأرشيف بأمان داخل التطبيق… لا تغلقي التطبيق.`
-          );
+          setProgress(pct, `${Math.round(pct)}% • ${formatBytes(offset)} / ${formatBytes(total)} • ${formatBytes(speed)}/ث (${initRes.mode})`);
+          sayStatus(initialOffset > 0 && chunkIndex <= 2 ? `تم استئناف الحفظ من ${formatBytes(initialOffset)}… لا تغلقي التطبيق.` : `جاري حفظ الأرشيف بأمان داخل التطبيق… لا تغلقي التطبيق.`);
           if (chunkIndex % 4 === 0) await sleep(0);
         }
       } catch (err) {
@@ -2353,12 +2835,9 @@
       };
     }
 
-    // Main-thread chunked createWritable fallback
     const stagingName = "staging_" + Date.now() + ".zip";
     const fh = await dir.getFileHandle(stagingName, { create: true });
-    if (typeof fh.createWritable !== "function") {
-      throw new Error("المتصفح لا يدعم Web Worker أو createWritable لكتابة OPFS.");
-    }
+    if (typeof fh.createWritable !== "function") throw new Error("المتصفح لا يدعم Web Worker أو createWritable لكتابة OPFS.");
     const w = await fh.createWritable();
     try {
       while (offset < total) {
@@ -2366,8 +2845,7 @@
         const buf = await readSliceWithRetry(file, offset, end);
         await w.write({ type: "write", position: offset, data: new Uint8Array(buf) });
         offset = end;
-        const pct = (offset / total) * 100;
-        setProgress(pct, `${Math.round(pct)}% • ${formatBytes(offset)} / ${formatBytes(total)}`);
+        setProgress((offset / total) * 100, `${Math.round((offset / total) * 100)}% • ${formatBytes(offset)} / ${formatBytes(total)}`);
         await sleep(0);
       }
       await w.close();
@@ -2405,7 +2883,6 @@
 
     const audioExts = new Set(["opus", "ogg", "mp3", "m4a", "aac", "wav", "amr", "3gp"]);
     const imageExts = new Set(["jpg", "jpeg", "png", "webp", "gif"]);
-
     const audioEntries = [];
     const imageEntries = [];
     const seen = new Set();
@@ -2423,10 +2900,7 @@
     for (const entry of parsed.entries) {
       if (seen.has(normKey(entry.name))) continue;
       const ext = (baseName(entry.name).split(".").pop() || "").toLowerCase();
-      if (audioExts.has(ext)) {
-        seen.add(normKey(entry.name));
-        audioEntries.push(entry);
-      }
+      if (audioExts.has(ext)) { seen.add(normKey(entry.name)); audioEntries.push(entry); }
     }
     imageEntries.sort((a, b) => a.uncompSize - b.uncompSize);
     const ordered = [...audioEntries, ...imageEntries];
@@ -2449,11 +2923,7 @@
 
     if (hasOPFS()) {
       const chatBuf = new TextEncoder().encode(parsed.chatText).buffer;
-      await callWorker("saveEssentialFiles", {
-        clearExisting: true,
-        files: [{ key: "chat.txt", buffer: chatBuf }]
-      }, [chatBuf]);
-
+      await callWorker("saveEssentialFiles", { clearExisting: true, files: [{ key: "chat.txt", buffer: chatBuf }] }, [chatBuf]);
       let batch = [];
       let batchBytes = 0;
       const totalItems = Math.max(1, ordered.length);
@@ -2461,10 +2931,7 @@
       for (let i = 0; i < ordered.length; i++) {
         const entry = ordered[i];
         const approxSize = Math.max(entry.uncompSize || 0, entry.compSize || 0);
-        if (usedBytes + approxSize > maxBytes) {
-          skippedCount++;
-          continue;
-        }
+        if (usedBytes + approxSize > maxBytes) { skippedCount++; continue; }
         try {
           const blob = await extractFromZipFile(file, entry);
           const buf = await blob.arrayBuffer();
@@ -2488,12 +2955,10 @@
         }
         setProgress(10 + ((i + 1) / totalItems) * 85, `حفظ الصوتيات والصور (${i + 1}/${totalItems}) • ${formatBytes(usedBytes)}`);
       }
-
       if (batch.length) {
         const xfer = batch.map((x) => x.buffer);
         await callWorker("saveEssentialFiles", { clearExisting: false, files: batch }, xfer);
       }
-
       const meta = {
         mode: "essential",
         name: file.name,
@@ -2509,14 +2974,11 @@
       return { mode: "essential", essMap, meta, skippedCount };
     }
 
-    await idbClearAll();
+    // Store only essential keys without wiping unrelated IDB keys (like starred records)
     await idbPut("chat.txt", parsed.chatText);
     for (let i = 0; i < audioEntries.length; i++) {
       const entry = audioEntries[i];
-      if (usedBytes + (entry.uncompSize || entry.compSize) > maxBytes) {
-        skippedCount++;
-        continue;
-      }
+      if (usedBytes + (entry.uncompSize || entry.compSize) > maxBytes) { skippedCount++; continue; }
       const blob = await extractFromZipFile(file, entry);
       const buf = await blob.arrayBuffer();
       const key = "f_" + i + "_" + baseName(entry.name);
@@ -2555,7 +3017,7 @@
         const text = await file.text();
         const msgs = parseChat(text);
         if (!msgs.length) throw new Error("لم أستطع قراءة تنسيق TXT.");
-        applyLoadedData({
+        await applyLoadedData({
           file: null,
           parsed: { entries: [], chosenTxtName: file.name, chatText: text, messages: msgs, contactGuess: "" },
           fileName: file.name,
@@ -2565,9 +3027,7 @@
         return;
       }
 
-      if (!file.name.toLowerCase().endsWith(".zip")) {
-        throw new Error("اختاري ملف ZIP أو TXT.");
-      }
+      if (!file.name.toLowerCase().endsWith(".zip")) throw new Error("اختاري ملف ZIP أو TXT.");
 
       pendingFile = file;
       stage = "فهرسة الأرشيف وقراءة الرسائل";
@@ -2576,7 +3036,7 @@
 
       stage = "حفظ الأرشيف داخل التطبيق (OPFS)";
       const { savedFile, meta } = await saveFullZipToOpfs(file, parsed, forceRestart);
-      applyLoadedData({
+      await applyLoadedData({
         file: savedFile,
         parsed,
         fileName: file.name,
@@ -2615,7 +3075,7 @@
     }
   }
 
-  // ---- Restore Existing Saved Data (100% Backward Compatible) ----
+  // ---- Restore Existing Saved Data (Backward Compatible) ----
   async function loadSaved() {
     if (hasOPFS()) {
       try {
@@ -2634,22 +3094,16 @@
               essMap.set(normKey(baseName(item.name)), item.key);
               fakeEntries.push({ name: item.name, uncompSize: item.size || 0, compSize: item.size || 0 });
             }
-            applyLoadedData({
+            currentMeta = meta;
+            await applyLoadedData({
               file: null,
-              parsed: {
-                entries: fakeEntries,
-                chosenTxtName: meta.chosenTxtName || "chat.txt",
-                chatText,
-                messages: msgs,
-                contactGuess: meta.contactGuess || guessContactFromFileName(meta.name || "")
-              },
+              parsed: { entries: fakeEntries, chosenTxtName: meta.chosenTxtName || "chat.txt", chatText, messages: msgs, contactGuess: meta.contactGuess || guessContactFromFileName(meta.name || "") },
               fileName: meta.name || "WhatsApp Chat.zip",
               mode: "essential",
               savedMyName: meta.myName,
               savedContactDisplay: meta.contactDisplayName,
               essMap
             });
-            currentMeta = meta;
             showChatView();
             return true;
           }
@@ -2661,7 +3115,8 @@
         if (f && f.size > 0) {
           const originalName = (meta && meta.name) || "WhatsApp Chat.zip";
           const parsed = await indexAndParseZip(f, originalName);
-          applyLoadedData({
+          currentMeta = Object.assign({ activeArchive: archiveName, name: originalName }, meta || {});
+          await applyLoadedData({
             file: f,
             parsed,
             fileName: originalName,
@@ -2669,7 +3124,6 @@
             savedMyName: meta && meta.myName,
             savedContactDisplay: meta && meta.contactDisplayName
           });
-          currentMeta = Object.assign({ activeArchive: archiveName, name: originalName }, meta || {});
           showChatView();
           return true;
         }
@@ -2689,22 +3143,16 @@
             essMap.set(normKey(baseName(item.name)), item.key);
             fakeEntries.push({ name: item.name, uncompSize: item.size || 0, compSize: item.size || 0 });
           }
-          applyLoadedData({
+          currentMeta = meta;
+          await applyLoadedData({
             file: null,
-            parsed: {
-              entries: fakeEntries,
-              chosenTxtName: meta.chosenTxtName || "chat.txt",
-              chatText,
-              messages: msgs,
-              contactGuess: meta.contactGuess || ""
-            },
+            parsed: { entries: fakeEntries, chosenTxtName: meta.chosenTxtName || "chat.txt", chatText, messages: msgs, contactGuess: meta.contactGuess || "" },
             fileName: meta.name || "WhatsApp Chat.zip",
             mode: "idb-essential",
             savedMyName: meta.myName,
             savedContactDisplay: meta.contactDisplayName,
             essMap
           });
-          currentMeta = meta;
           showChatView();
           return true;
         }
@@ -2746,9 +3194,14 @@
       }
       await idbClearAll();
       clearMediaCaches();
+      starredMap.clear();
       allMessages = [];
       sendersList = [];
       allImagesList = [];
+      allMediaGalleryList = [];
+      allLinksList = [];
+      allDocsList = [];
+      allAudioList = [];
       blocks = [];
       zipFile = null;
       entries = [];
@@ -2774,9 +3227,7 @@
     if (f) runFullImport(f, false);
   });
 
-  retryBtn.addEventListener("click", () => {
-    if (pendingFile) runFullImport(pendingFile, false);
-  });
+  retryBtn.addEventListener("click", () => { if (pendingFile) runFullImport(pendingFile, false); });
 
   essentialBtn.addEventListener("click", async () => {
     if (!pendingFile || !pendingParsed || isImporting) return;
@@ -2784,7 +3235,8 @@
     setRecoveryActions({});
     try {
       const res = await saveEssentialOffline(pendingFile, pendingParsed);
-      applyLoadedData({
+      currentMeta = res.meta;
+      await applyLoadedData({
         file: null,
         parsed: pendingParsed,
         fileName: pendingFile.name,
@@ -2793,7 +3245,6 @@
         savedContactDisplay: res.meta.contactDisplayName,
         essMap: res.essMap
       });
-      currentMeta = res.meta;
       showChatView();
       pendingFile = null;
       pendingParsed = null;
@@ -2801,19 +3252,15 @@
     } catch (e) {
       hideProgress();
       sayStatus(`فشل الحفظ في وضع توفير المساحة (${e.name || "Error"}): ${e.message}`, "error");
-      setRecoveryActions({
-        direct: !!(pendingFile && pendingParsed),
-        retry: !!pendingFile,
-        backToChat: allMessages.length > 0
-      });
+      setRecoveryActions({ direct: !!(pendingFile && pendingParsed), retry: !!pendingFile, backToChat: allMessages.length > 0 });
     } finally {
       isImporting = false;
     }
   });
 
-  directViewBtn.addEventListener("click", () => {
+  directViewBtn.addEventListener("click", async () => {
     if (!pendingFile || !pendingParsed) return;
-    applyLoadedData({
+    await applyLoadedData({
       file: pendingFile,
       parsed: pendingParsed,
       fileName: pendingFile.name,
@@ -2827,14 +3274,10 @@
   discardStagingBtn.addEventListener("click", async () => {
     try {
       if (hasOPFS()) {
-        try {
-          await callWorker("discardStaging", {});
-        } catch (_) {
+        try { await callWorker("discardStaging", {}); } catch (_) {
           const dir = await getAppDir();
           const st = await readOpfsJson(dir, STATE_NAME);
-          if (st && st.stagingName) {
-            try { await dir.removeEntry(st.stagingName); } catch (_) {}
-          }
+          if (st && st.stagingName) { try { await dir.removeEntry(st.stagingName); } catch (_) {} }
           try { await dir.removeEntry(STATE_NAME); } catch (_) {}
         }
       }
@@ -2847,7 +3290,7 @@
   });
 
   backToChatBtn.addEventListener("click", () => {
-    if (allMessages.length) showChatView();
+    if (allMessages.length) switchScreen("chat", { preserveScroll: true });
   });
 
   headerBackBtn.addEventListener("click", () => {
@@ -2858,46 +3301,96 @@
     e.stopPropagation();
     chatMenuPop.classList.toggle("hidden");
   });
-
   document.addEventListener("click", (e) => {
-    if (!chatMenuWrap.contains(e.target)) {
-      chatMenuPop.classList.add("hidden");
-    }
+    if (!chatMenuWrap.contains(e.target)) chatMenuPop.classList.add("hidden");
   });
 
+  // Contact Header -> Opens Contact Info page!
   contactHeaderInfo.addEventListener("click", () => {
-    if (allMessages.length && !chatArea.classList.contains("hidden")) openIdentityModal();
+    if (allMessages.length && currentScreen === "chat") switchScreen("contactInfo");
   });
   contactAvatarEl.addEventListener("click", () => {
-    if (allMessages.length && !chatArea.classList.contains("hidden")) openIdentityModal();
+    if (allMessages.length && currentScreen === "chat") switchScreen("contactInfo");
   });
+
+  menuContactInfoBtn.addEventListener("click", () => switchScreen("contactInfo"));
+  menuGalleryBtn.addEventListener("click", () => {
+    galleryReturnScreen = "chat";
+    switchScreen("gallery", { tab: "media" });
+  });
+  menuStarredBtn.addEventListener("click", () => switchScreen("starred"));
   menuIdentityBtn.addEventListener("click", openIdentityModal);
-  menuReplaceBtn.addEventListener("click", () => {
-    chatMenuPop.classList.add("hidden");
-    showWelcomeView("اختاري ملف ZIP آخر لاستبدال المحادثة.");
-  });
-  menuDeleteBtn.addEventListener("click", () => {
-    chatMenuPop.classList.add("hidden");
-    deleteSavedConversation();
-  });
+  menuReplaceBtn.addEventListener("click", () => showWelcomeView("اختاري ملف ZIP آخر لاستبدال المحادثة."));
+  menuDeleteBtn.addEventListener("click", () => { chatMenuPop.classList.add("hidden"); deleteSavedConversation(); });
   deleteBtn.addEventListener("click", deleteSavedConversation);
 
+  // Contact Info navigation
+  ciBackBtn.addEventListener("click", () => switchScreen("chat", { preserveScroll: true }));
+  ciEditBtn.addEventListener("click", openIdentityModal);
+  ciIdentityRow.addEventListener("click", openIdentityModal);
+  ciMediaRow.addEventListener("click", () => { galleryReturnScreen = "contactInfo"; switchScreen("gallery", { tab: "media" }); });
+  ciStatMedia.addEventListener("click", () => { galleryReturnScreen = "contactInfo"; switchScreen("gallery", { tab: "media" }); });
+  ciStatLinks.addEventListener("click", () => { galleryReturnScreen = "contactInfo"; switchScreen("gallery", { tab: "links" }); });
+  ciStatDocs.addEventListener("click", () => { galleryReturnScreen = "contactInfo"; switchScreen("gallery", { tab: "docs" }); });
+  ciStatAudio.addEventListener("click", () => { galleryReturnScreen = "contactInfo"; switchScreen("gallery", { tab: "audio" }); });
+  ciAudioRow.addEventListener("click", () => { galleryReturnScreen = "contactInfo"; switchScreen("gallery", { tab: "audio" }); });
+  ciStarredRow.addEventListener("click", () => switchScreen("starred"));
+  ciReplaceRow.addEventListener("click", () => showWelcomeView("اختاري ملف ZIP آخر لاستبدال المحادثة."));
+  ciDeleteRow.addEventListener("click", deleteSavedConversation);
+
+  // Gallery navigation & tabs
+  galBackBtn.addEventListener("click", () => switchScreen(galleryReturnScreen || "contactInfo", { preserveScroll: true }));
+  galTabs.addEventListener("click", (e) => {
+    const btn = e.target.closest(".gal-tab");
+    if (btn && btn.dataset.tab) renderGallery(btn.dataset.tab);
+  });
+
+  // Starred view navigation
+  starBackBtn.addEventListener("click", () => switchScreen("contactInfo", { preserveScroll: true }));
+
+  // Message Action Sheet
+  actStarBtn.addEventListener("click", async () => {
+    const m = sheetTargetMsg;
+    msgActionSheet.classList.add("hidden");
+    sheetTargetMsg = null;
+    if (m) await toggleStarMessage(m);
+  });
+  actCopyBtn.addEventListener("click", async () => {
+    const m = sheetTargetMsg;
+    msgActionSheet.classList.add("hidden");
+    sheetTargetMsg = null;
+    if (!m || !m.cleanBody) return;
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(m.cleanBody);
+      } else {
+        const ta = document.createElement("textarea");
+        ta.value = m.cleanBody;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        ta.remove();
+      }
+    } catch (_) {}
+  });
+  actCancelBtn.addEventListener("click", () => { msgActionSheet.classList.add("hidden"); sheetTargetMsg = null; });
+  msgActionSheet.addEventListener("click", (e) => {
+    if (e.target === msgActionSheet) { msgActionSheet.classList.add("hidden"); sheetTargetMsg = null; }
+  });
+
+  // Identity Modal
   closeIdentityBtn.addEventListener("click", () => identityModal.classList.add("hidden"));
   saveIdentityBtn.addEventListener("click", async () => {
     const selectedMe = meSelect.value;
     const customContact = contactNameInput.value.trim();
-    const id = resolveIdentity(
-      sendersList,
-      guessContactFromFileName(currentArchiveName),
-      selectedMe,
-      customContact
-    );
+    const id = resolveIdentity(sendersList, guessContactFromFileName(currentArchiveName), selectedMe, customContact);
     myName = id.myName;
     contactName = id.contactName;
     contactDisplayOverride = customContact;
     identityModal.classList.add("hidden");
     refreshHeader();
     rerenderRenderedBlocksOnly();
+    if (currentScreen === "contactInfo") renderContactInfo();
 
     if (currentMeta && ["full-zip", "essential", "idb-essential"].includes(currentMode)) {
       try {
@@ -2922,19 +3415,13 @@
   searchInput.addEventListener("keydown", (e) => {
     if (e.key === "Enter") {
       e.preventDefault();
-      if (searchMatches.length) {
-        goToSearchResult(searchCursor > 0 ? searchCursor - 1 : searchMatches.length - 1);
-      }
+      if (searchMatches.length) goToSearchResult(searchCursor > 0 ? searchCursor - 1 : searchMatches.length - 1);
     } else if (e.key === "Escape") {
       closeSearchBar();
     }
   });
-  searchPrevBtn.addEventListener("click", () => {
-    if (searchCursor > 0) goToSearchResult(searchCursor - 1);
-  });
-  searchNextBtn.addEventListener("click", () => {
-    if (searchCursor < searchMatches.length - 1) goToSearchResult(searchCursor + 1);
-  });
+  searchPrevBtn.addEventListener("click", () => { if (searchCursor > 0) goToSearchResult(searchCursor - 1); });
+  searchNextBtn.addEventListener("click", () => { if (searchCursor < searchMatches.length - 1) goToSearchResult(searchCursor + 1); });
 
   // Virtualized scrolling & jump-to-bottom
   chatScroller.addEventListener("scroll", scheduleVirtualUpdate, { passive: true });
